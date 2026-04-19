@@ -6,11 +6,12 @@ const ROLE_ICONS = { citizen: '👤', law_student: '🎓', professional_lawyer: 
 export default function SavedPanel({ searchQuery = '', navigate, showAll = false }) {
   const [sessions, setSessions] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
 
   useEffect(() => {
     getSavedSessions()
       .then(r => setSessions(r.data))
-      .catch(() => {})
+      .catch(() => setError('Failed to load saved chats.'))
       .finally(() => setLoading(false));
   }, []);
 
@@ -26,11 +27,16 @@ export default function SavedPanel({ searchQuery = '', navigate, showAll = false
 
   const handleRemove = async (e, id) => {
     e.stopPropagation();
-    await unsaveSession(id);
-    setSessions(prev => prev.filter(s => s.session_id !== id));
+    try {
+      await unsaveSession(id);
+      setSessions(prev => prev.filter(s => s.session_id !== id));
+    } catch {
+      alert('Failed to remove session. Please try again.');
+    }
   };
 
   if (loading) return <p style={styles.hint}>Loading...</p>;
+  if (error) return <p style={{ ...styles.hint, color: '#ef9a9a' }}>{error}</p>;
   if (filtered.length === 0) return (
     <p style={styles.hint}>{searchQuery ? 'No results.' : 'No saved chats yet.'}</p>
   );

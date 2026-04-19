@@ -43,7 +43,7 @@ def query():
         verify_jwt_in_request(optional=True)
         claims = get_jwt()
         if claims:
-            user_id = get_jwt_identity()
+            user_id = int(get_jwt_identity())
             role = claims.get('role', 'registered_user')
     except Exception:
         pass
@@ -82,10 +82,12 @@ def query():
     # Log query
     query_log = QueryLog(
         session_id=chat_session.session_id,
-        query_text=query_text if not is_guest else None,  # don't store guest query text
+        query_text=query_text if not is_guest else None,
         query_text_hashed=nlp_service.hash_query(query_text),
         response_summary=result['answer'][:500],
-        citations=str(result.get('citations', []))
+        citations=str(result.get('citations', [])),
+        domain=result.get('domain'),
+        retrieval_source=result.get('retrieval_source'),
     )
     db.session.add(query_log)
     chat_session.query_count += 1
@@ -97,8 +99,12 @@ def query():
         'answer': result['answer'],
         'legal_answer': result.get('legal_answer'),
         'citations': result.get('citations', []),
+        'cases': result.get('cases', []),
         'source': result.get('source'),
         'fallback': result.get('fallback', False),
+        'domain': result.get('domain'),
+        'domain_label': result.get('domain_label'),
+        'retrieval_source': result.get('retrieval_source'),
         'session_role': active_role,
         'role_label': result.get('role_label'),
         'queries_remaining': None if not is_guest else max(0, GUEST_LIMIT - chat_session.query_count)
@@ -132,14 +138,15 @@ def escalate():
     user_id = None
     try:
         verify_jwt_in_request(optional=True)
-        user_id = get_jwt_identity()
+        user_id = int(get_jwt_identity()) if get_jwt_identity() else None
     except Exception:
         pass
 
     escalation = EscalationRequest(
         session_id=session_id,
         user_id=user_id,
-        legal_topic=legal_topic
+        legal_topic=legal_topic,
+        legal_domain=data.get('legal_domain')
     )
     db.session.add(escalation)
     db.session.commit()
@@ -177,11 +184,17 @@ def save_session(session_id):
     user_id = int(get_jwt_identity())
     chat_session = ChatSession.query.get_or_404(session_id)
 
+    # Check if session belongs to this user (not a guest session)
+    if chat_session.is_guest:
+        return jsonify({'error': 'Cannot save guest sessions'}), 403
+    
     if chat_session.user_id != user_id:
         return jsonify({'error': 'Forbidden'}), 403
 
     data = request.get_json() or {}
     title = data.get('title', '').strip()
+    if len(title) > 200:
+        return jsonify({'error': 'Title cannot exceed 200 characters'}), 400
 
     # Auto-generate title from first query if not provided
     if not title and chat_session.queries:

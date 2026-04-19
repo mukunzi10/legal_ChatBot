@@ -21,6 +21,9 @@ def register():
     if not all(k in data for k in required):
         return jsonify({'error': 'full_name, email, and password are required'}), 400
 
+    if len(data['password']) < 8:
+        return jsonify({'error': 'Password must be at least 8 characters'}), 400
+
     if User.query.filter_by(email=data['email'].lower()).first():
         return jsonify({'error': 'Email already registered'}), 409
 
@@ -80,6 +83,9 @@ def reset_password():
     otp = data.get('otp', '')
     new_password = data.get('new_password', '')
 
+    if not new_password or len(new_password) < 8:
+        return jsonify({'error': 'Password must be at least 8 characters'}), 400
+
     if not verify_otp(email, otp):
         return jsonify({'error': 'Invalid or expired OTP'}), 400
 
@@ -96,7 +102,7 @@ def reset_password():
 @auth_bp.route('/me', methods=['GET'])
 @jwt_required()
 def me():
-    user_id = get_jwt_identity()
+    user_id = int(get_jwt_identity())
     user = User.query.get(user_id)
     if not user:
         return jsonify({'error': 'User not found'}), 404
@@ -106,11 +112,16 @@ def me():
 @auth_bp.route('/update-profile', methods=['PUT'])
 @jwt_required()
 def update_profile():
-    user_id = get_jwt_identity()
+    user_id = int(get_jwt_identity())
     user = User.query.get(user_id)
-    data = request.get_json()
+    if not user:
+        return jsonify({'error': 'User not found'}), 404
+    data = request.get_json() or {}
 
     if 'full_name' in data:
-        user.full_name = data['full_name']
+        full_name = data['full_name'].strip()
+        if not full_name:
+            return jsonify({'error': 'full_name cannot be empty'}), 400
+        user.full_name = full_name
     db.session.commit()
     return jsonify({'message': 'Profile updated', 'user': user.to_dict()}), 200

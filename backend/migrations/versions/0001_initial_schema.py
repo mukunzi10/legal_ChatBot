@@ -25,7 +25,7 @@ def upgrade():
     existing = sa.inspect(bind).get_table_names()
 
     if 'users' in existing:
-        return  # tables already exist, nothing to do
+        return  # tables already exist, skip — 0002/0003 handle the ALTER TABLE additions
 
     op.create_table(
         'users',

@@ -4,6 +4,9 @@ import { isAuthenticated } from '../services/auth';
 import { useNavigate } from 'react-router-dom';
 import RoleResponse from '../components/RoleResponse';
 import SuggestedQuestions from '../components/SuggestedQuestions';
+import DomainBadge from '../components/DomainBadge';
+import CaseCard from '../components/CaseCard';
+import DocumentAnalyzer from '../components/DocumentAnalyzer';
 import { useTheme } from '../context/ThemeContext';
 
 export default function Chat() {
@@ -18,6 +21,8 @@ export default function Chat() {
   const [queriesLeft, setQueriesLeft] = useState(null);
   const [escalated, setEscalated] = useState(false);
   const [showSuggestions, setShowSuggestions] = useState(false);
+  const [lastDomain, setLastDomain] = useState(null);
+  const [showDocAnalyzer, setShowDocAnalyzer] = useState(false);
   const autoSavedRef = useRef(false);
   const bottomRef = useRef(null);
   const textareaRef = useRef(null);
@@ -46,8 +51,12 @@ export default function Chat() {
 
   const autoSave = async (sid, firstQuery) => {
     if (!isAuthenticated() || autoSavedRef.current) return;
-    autoSavedRef.current = true;
     try {
+      // Check if this is a guest session by checking if we have a user
+      const user = JSON.parse(localStorage.getItem('user') || 'null');
+      if (!user) return; // Don't auto-save for guests
+      
+      autoSavedRef.current = true;
       const title = firstQuery.slice(0, 80) + (firstQuery.length > 80 ? '...' : '');
       await saveSession(sid, title);
     } catch { /* silent */ }
@@ -65,22 +74,38 @@ export default function Chat() {
       const data = res.data;
       setSessionId(data.session_id);
       if (data.queries_remaining !== null) setQueriesLeft(data.queries_remaining);
+      if (data.domain) setLastDomain(data.domain);
       setMessages(prev => [...prev, {
         role: 'assistant',
         text: data.answer,
         citations: data.citations,
+        cases: data.cases || [],
+        domain: data.domain,
+        domainLabel: data.domain_label,
         queryId: data.query_id,
       }]);
-      autoSave(data.session_id, query);
+      
+      // Only auto-save for authenticated users with non-guest sessions
+      if (isAuthenticated() && !data.is_guest) {
+        autoSave(data.session_id, query);
+      }
     } catch (err) {
-      if (err.response?.data?.require_registration) {
+      if (err.response?.status === 403 || err.response?.data?.require_registration) {
         setMessages(prev => [...prev, {
           role: 'assistant',
-          text: 'You have reached the guest query limit. Please register for unlimited access.',
+          text: '⚠️ You have reached the guest query limit (3 queries).\n\nRegister for free to get unlimited access to legal information!',
           isLimit: true
         }]);
+      } else if (err.code === 'ERR_NETWORK' || err.message.includes('Network Error')) {
+        setMessages(prev => [...prev, {
+          role: 'assistant',
+          text: '❌ Connection error. Please check:\n\n• Is the backend server running?\n• Check your internet connection\n• Try refreshing the page\n\nIf the problem persists, contact support.'
+        }]);
       } else {
-        setMessages(prev => [...prev, { role: 'assistant', text: 'Something went wrong. Please try again.' }]);
+        setMessages(prev => [...prev, { 
+          role: 'assistant', 
+          text: '❌ Sorry, something went wrong. Please try again or rephrase your question.\n\nIf this keeps happening, please contact support.' 
+        }]);
       }
     } finally {
       setLoading(false);
@@ -97,7 +122,7 @@ export default function Chat() {
   const handleEscalate = async () => {
     if (escalated || !sessionId) return;
     try {
-      await escalate({ session_id: sessionId, legal_topic: 'General' });
+      await escalate({ session_id: sessionId, legal_topic: 'General', legal_domain: lastDomain });
       setEscalated(true);
       setMessages(prev => [...prev, {
         role: 'assistant',
@@ -124,11 +149,21 @@ export default function Chat() {
   return (
     <div style={{ ...s.page, background: theme.bg }}>
 
+      {/* Document Analyzer panel */}
+      {showDocAnalyzer && (
+        <DocumentAnalyzer
+          sessionRole={sessionRole}
+          onClose={() => setShowDocAnalyzer(false)}
+        />
+      )}
+
       {isEmpty && (
         <div style={s.emptyState}>
           <div style={s.emptyIcon}>⚖️</div>
           <h2 style={{ ...s.emptyTitle, color: theme.text }}>Rwanda Legal Assistant</h2>
-          <p style={{ ...s.emptySubtitle, color: theme.textMuted }}>Ask anything about Rwandan law — GBV, family law, rights, penalties.</p>
+          <p style={{ ...s.emptySubtitle, color: theme.textMuted }}>
+            Get instant answers about Rwandan law. Ask about family law, criminal law, land rights, GBV protection, and more.
+          </p>
           <div style={{ ...s.rolePill, background: theme.bgCard, color: theme.textMuted, border: `1px solid ${theme.border}` }}>{roleLabel}</div>
         </div>
       )}
@@ -144,15 +179,29 @@ export default function Chat() {
               }>
                 {msg.role === 'user'
                   ? <p style={s.msgText}>{msg.text}</p>
-                  : <RoleResponse text={msg.text} role={sessionRole} />
+                  : <>
+                      {msg.domain && <DomainBadge domain={msg.domain} domainLabel={msg.domainLabel} />}
+                      <RoleResponse text={msg.text} role={sessionRole} />
+                    </>
                 }
 
                 {/* Citations */}
                 {msg.citations?.length > 0 && (
                   <div style={s.citations}>
+                    <div style={s.citationsHeader}>📚 Legal References:</div>
                     {msg.citations.map((c, j) => (
-                      <span key={j} style={{ ...s.citation, background: theme.bgCard, color: theme.textMuted, border: `1px solid ${theme.border}` }}>📖 {c.article}</span>
+                      <span key={j} style={{ ...s.citation, background: theme.bgCard, color: theme.textMuted, border: `1px solid ${theme.border}` }} title={c.citation_text || c.article}>
+                        📖 {c.citation_text || c.article}
+                      </span>
                     ))}
+                  </div>
+                )}
+
+                {/* Judicial cases (law_student / professional_lawyer only) */}
+                {msg.cases?.length > 0 && (
+                  <div style={s.casesSection}>
+                    <div style={s.casesLabel}>📚 Related Cases</div>
+                    {msg.cases.map((c, j) => <CaseCard key={j} caseData={c} />)}
                   </div>
                 )}
 
@@ -183,8 +232,9 @@ export default function Chat() {
           {/* Thinking indicator */}
           {loading && (
             <div style={s.botRow}>
-              <div style={s.botAvatar}>⚖️</div>
-              <div style={s.botBubble}>
+              <div style={{ ...s.botAvatar, background: theme.bgCard, border: `1px solid ${theme.border}` }}>⚖️</div>
+              <div style={{ ...s.botBubble, background: theme.botBubble }}>
+                <span style={s.thinkingText}>Searching legal database</span>
                 <span style={s.thinking}>
                   <span style={s.dot} />
                   <span style={{ ...s.dot, animationDelay: '0.2s' }} />
@@ -224,6 +274,16 @@ export default function Chat() {
               onClick={() => { setMessages([]); setSessionId(null); autoSavedRef.current = false; setShowSuggestions(false); }}
               aria-label="New chat">＋</button>
 
+            {/* Document analysis button — law_student and professional_lawyer only */}
+            {isAuthenticated() && (sessionRole === 'law_student' || sessionRole === 'professional_lawyer') && (
+              <button
+                style={{ ...s.docBtn, background: theme.border, color: theme.text }}
+                title="Analyze a legal document"
+                onClick={() => setShowDocAnalyzer(true)}
+                aria-label="Analyze document"
+              >📂</button>
+            )}
+
             <textarea
               ref={textareaRef}
               style={{ ...s.textarea, color: theme.text }}
@@ -232,7 +292,7 @@ export default function Chat() {
               onKeyDown={handleKeyDown}
               onBlur={() => setTimeout(() => setShowSuggestions(false), 150)}
               onFocus={() => input.trim().length >= 2 && setShowSuggestions(true)}
-              placeholder="Ask a legal question..."
+              placeholder="Ask me anything about Rwandan law... (e.g., 'What is the penalty for theft?')"
               rows={1}
               maxLength={1000}
               aria-label="Legal query input"
@@ -272,12 +332,12 @@ const s = {
   emptyState: {
     flex: 1, display: 'flex', flexDirection: 'column',
     alignItems: 'center', justifyContent: 'center',
-    gap: 12, padding: '0 24px', marginBottom: 120
+    gap: 16, padding: '0 24px', marginBottom: 120
   },
-  emptyIcon:     { fontSize: 48 },
-  emptyTitle:    { color: '#ececec', fontSize: 24, fontWeight: 600, margin: 0 },
-  emptySubtitle: { color: '#8e8ea0', fontSize: 15, margin: 0, textAlign: 'center', maxWidth: 480 },
-  rolePill:      { background: '#2f2f2f', color: '#9fa8da', padding: '6px 16px', borderRadius: 20, fontSize: 13, border: '1px solid #3a3a5e' },
+  emptyIcon:     { fontSize: 56, marginBottom: 8 },
+  emptyTitle:    { color: '#ececec', fontSize: 26, fontWeight: 600, margin: 0 },
+  emptySubtitle: { color: '#8e8ea0', fontSize: 16, margin: 0, textAlign: 'center', maxWidth: 520, lineHeight: 1.5 },
+  rolePill:      { background: '#2f2f2f', color: '#9fa8da', padding: '8px 18px', borderRadius: 20, fontSize: 14, border: '1px solid #3a3a5e', marginTop: 8 },
 
   // Messages
   messages: {
@@ -302,8 +362,11 @@ const s = {
     padding: '4px 0', fontSize: 14, lineHeight: 1.7
   },
   msgText:  { margin: 0, whiteSpace: 'pre-wrap' },
-  citations: { marginTop: 10, display: 'flex', flexWrap: 'wrap', gap: 6 },
-  citation:  { background: '#2f2f2f', color: '#9fa8da', padding: '3px 10px', borderRadius: 12, fontSize: 12, border: '1px solid #3a3a5e' },
+  casesSection: { marginTop: 10 },
+  casesLabel: { fontSize: 11, color: '#7986cb', textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 4 },
+  citations: { marginTop: 12, display: 'flex', flexDirection: 'column', gap: 8 },
+  citationsHeader: { fontSize: 12, color: '#7986cb', fontWeight: 600, marginBottom: 4 },
+  citation:  { background: '#2f2f2f', color: '#9fa8da', padding: '6px 12px', borderRadius: 8, fontSize: 12, border: '1px solid #3a3a5e', display: 'inline-block', marginRight: 6, marginBottom: 4, cursor: 'default', transition: 'all 0.2s' },
   ratingRow: { display: 'flex', alignItems: 'center', gap: 8, marginTop: 10 },
   rateBtn:   { background: 'none', border: 'none', cursor: 'pointer', fontSize: 15, color: '#8e8ea0', padding: '2px 4px' },
   ratedText: { fontSize: 12, color: '#8e8ea0', marginTop: 8, display: 'block' },
@@ -318,6 +381,7 @@ const s = {
 
   // Thinking dots
   thinking: { display: 'flex', gap: 4, alignItems: 'center', padding: '8px 0' },
+  thinkingText: { color: '#9fa8da', fontSize: 13, marginRight: 8 },
   dot: {
     width: 7, height: 7, borderRadius: '50%', background: '#8e8ea0',
     display: 'inline-block',
@@ -349,6 +413,12 @@ const s = {
     border: 'none', fontSize: 20, cursor: 'pointer',
     display: 'flex', alignItems: 'center', justifyContent: 'center',
     flexShrink: 0, marginBottom: 2, lineHeight: 1
+  },
+  docBtn: {
+    width: 32, height: 32, borderRadius: '50%',
+    border: 'none', fontSize: 16, cursor: 'pointer',
+    display: 'flex', alignItems: 'center', justifyContent: 'center',
+    flexShrink: 0, marginBottom: 2,
   },
   textarea: {
     flex: 1, background: 'transparent', border: 'none', outline: 'none',

@@ -14,15 +14,18 @@ depends_on = None
 
 
 def upgrade():
-    with op.batch_alter_table('chat_sessions') as batch_op:
-        batch_op.add_column(
-            sa.Column(
-                'session_role',
-                sa.Enum('citizen', 'law_student', 'professional_lawyer'),
-                nullable=True,
-                server_default='citizen'
+    bind = op.get_bind()
+    existing_cols = [col['name'] for col in sa.inspect(bind).get_columns('chat_sessions')]
+    if 'session_role' not in existing_cols:
+        with op.batch_alter_table('chat_sessions') as batch_op:
+            batch_op.add_column(
+                sa.Column(
+                    'session_role',
+                    sa.Enum('citizen', 'law_student', 'professional_lawyer'),
+                    nullable=True,
+                    server_default='citizen'
+                )
             )
-        )
 
 
 def downgrade():

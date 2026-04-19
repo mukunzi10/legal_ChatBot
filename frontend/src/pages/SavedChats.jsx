@@ -9,6 +9,7 @@ const ROLE_LABELS = { citizen: 'Citizen', law_student: 'Law Student', profession
 export default function SavedChats() {
   const [sessions, setSessions]     = useState([]);
   const [loading, setLoading]       = useState(true);
+  const [loadError, setLoadError]   = useState(null);
   const [modal, setModal]           = useState(null);   // { session, queries }
   const [modalLoading, setModalLoading] = useState(false);
   const [editing, setEditing]       = useState(null);
@@ -30,7 +31,9 @@ export default function SavedChats() {
 
   const load = async () => {
     setLoading(true);
-    try { const r = await getSavedSessions(); setSessions(r.data); } catch { /* silent */ }
+    setLoadError(null);
+    try { const r = await getSavedSessions(); setSessions(r.data); }
+    catch { setLoadError('Failed to load saved sessions. Please try again.'); }
     setLoading(false);
   };
 
@@ -50,17 +53,25 @@ export default function SavedChats() {
   const handleUnsave = async (id, e) => {
     e.stopPropagation();
     if (!window.confirm('Remove this session?')) return;
-    await unsaveSession(id);
-    setSessions(prev => prev.filter(s => s.session_id !== id));
-    if (modal?.session?.session_id === id) setModal(null);
+    try {
+      await unsaveSession(id);
+      setSessions(prev => prev.filter(s => s.session_id !== id));
+      if (modal?.session?.session_id === id) setModal(null);
+    } catch {
+      alert('Failed to remove session. Please try again.');
+    }
   };
 
   const handleRename = async (id) => {
     if (!editTitle.trim()) return;
-    await renameSession(id, editTitle.trim());
-    setSessions(prev => prev.map(s => s.session_id === id ? { ...s, title: editTitle.trim() } : s));
-    if (modal) setModal(prev => ({ ...prev, session: { ...prev.session, title: editTitle.trim() } }));
-    setEditing(null);
+    try {
+      await renameSession(id, editTitle.trim());
+      setSessions(prev => prev.map(s => s.session_id === id ? { ...s, title: editTitle.trim() } : s));
+      if (modal) setModal(prev => ({ ...prev, session: { ...prev.session, title: editTitle.trim() } }));
+      setEditing(null);
+    } catch {
+      alert('Failed to rename session. Please try again.');
+    }
   };
 
   const handleResume = (id, role) => {
@@ -70,6 +81,7 @@ export default function SavedChats() {
   };
 
   if (loading) return <div style={s.loading}>Loading...</div>;
+  if (loadError) return <div style={{ ...s.loading, color: '#ef9a9a' }}>{loadError}</div>;
 
   return (
     <div style={s.page}>

@@ -6,53 +6,76 @@
 
 const ALL_QUESTIONS = {
   citizen: [
+    // GBV & Family
     'What are my rights if I am a victim of domestic violence?',
     'Can my spouse force me into sex? Is that a crime?',
-    'What should I do if someone threatens me physically?',
-    'Can I report abuse even if the abuser is my family member?',
     'What is the legal age for marriage in Rwanda?',
     'Is polygamy allowed in Rwanda?',
     'What happens to children when parents divorce?',
-    'Can I get a divorce if my spouse is abusive?',
-    'What is the punishment for rape in Rwanda?',
-    'What happens to someone who commits adultery?',
-    'Is forced marriage a crime in Rwanda?',
-    'What is the penalty for child abuse?',
-    'What is gender-based violence?',
     'How do I report domestic violence in Rwanda?',
-    'What is conjugal rape?',
+    // Criminal
+    'What is the punishment for murder in Rwanda?',
+    'What is the penalty for theft in Rwanda?',
+    'Is bribery a crime in Rwanda?',
+    'What happens if someone threatens me physically?',
+    // Land
+    'Can women inherit land in Rwanda?',
+    'Can the government take my land?',
+    'How do I resolve a land dispute?',
+    // Civil
+    'What makes a contract valid in Rwanda?',
+    'Can I sue someone who damaged my property?',
+    // Constitutional
+    'What are my rights if I am arrested?',
+    'Is education free in Rwanda?',
+    'Does the Constitution protect freedom of speech?',
   ],
   law_student: [
+    // GBV & Family
     'How does Law 59/2008 define gender-based violence?',
     'What is the legal definition of conjugal rape under Rwandan law?',
-    'How is sexual slavery defined in Article 2 of Law 59/2008?',
-    'What distinguishes adultery from concubinage under Rwandan law?',
     'What does Article 16 of Law 59/2008 prescribe for rape?',
-    'What are the procedural requirements for prosecuting adultery?',
-    'What penalties does Article 22 impose for polygamy?',
-    'What rights does Law 59/2008 grant to GBV victims?',
-    'What are the elements of the offense of forcible abduction?',
-    'How does Rwandan law treat economic violence in marriage?',
-    'What is the legal framework for divorce proceedings in Rwanda?',
-    'How are child custody rights determined after divorce?',
-    'What is the penalty for rape causing terminal illness?',
-    'What is the definition of polygamy under Rwandan law?',
+    // Criminal
+    'What is the penalty for premeditated murder under the Penal Code?',
+    'How does the Penal Code define criminal attempt?',
+    'What are the elements of the offense of fraud under Article 183?',
+    'What is the penalty for drug trafficking under Article 282?',
+    // Civil
+    'What are the conditions for a valid contract under Law 45/2011?',
+    'How does Law 45/2011 address breach of contract?',
+    'What is the prescription period for civil claims in Rwanda?',
+    // Land
+    'What are the land tenure rights under Law 43/2013?',
+    'How does Law 43/2013 regulate expropriation?',
+    'What are the inheritance rights of women under Land Law 43/2013?',
+    // Commercial
+    'What are the fiduciary duties of directors under Law 17/2018?',
+    'How does Law 17/2018 address company insolvency?',
+    // Constitutional
+    'What rights does Article 29 of the Constitution guarantee?',
+    'How does the Constitution guarantee gender equality?',
   ],
   professional_lawyer: [
+    // GBV & Family
     'Cite the full statutory provision for rape under Law 59/2008 Article 16.',
     'What is the complete penalty framework for GBV offenses under Law 59/2008?',
-    'Provide the statutory definition and penalty for conjugal rape.',
-    'What are the aggravating circumstances that elevate rape to life imprisonment?',
-    'What procedural conditions govern prosecution of adultery under Articles 14–15?',
-    'What is the evidentiary standard for GBV prosecutions in Rwanda?',
-    'How does Law 59/2008 interact with the Rwandan Penal Code on sexual offenses?',
-    'What are the statutory grounds for divorce under Rwandan family law?',
-    'What civil remedies are available to GBV victims under Rwandan law?',
-    'What are the statutory rights of children in custody disputes?',
-    'How does Rwandan law address economic violence and property rights in marriage?',
-    'What are the reporting obligations for GBV under Law 59/2008?',
-    'What is the penalty for polygamy under Article 22?',
-    'Define forcible abduction under Law 59/2008 Article 2.',
+    // Criminal
+    'Provide the full statutory text for intentional homicide under Penal Code Article 104.',
+    'What are the aggravating circumstances for theft under Penal Code Article 172?',
+    'What is the statutory penalty for corruption under Penal Code Article 624?',
+    'What is the full penalty framework for drug trafficking under Article 282?',
+    // Civil
+    'What are the statutory grounds for contract rescission under Law 45/2011 Article 18?',
+    'What is the prescription period for personal injury claims under Civil Code Article 2262?',
+    // Land
+    'What are the statutory requirements for land transfer under Law 43/2013 Article 35?',
+    'What is the legal framework for expropriation compensation under Article 75?',
+    // Commercial
+    'What are the statutory duties of directors under Law 17/2018 Article 55?',
+    'What is the liability framework for insolvent trading under Article 180?',
+    // Constitutional
+    'What procedural rights does Article 29 of the Constitution guarantee to accused persons?',
+    'What is the constitutional basis for gender equality in decision-making positions?',
   ],
 };
 

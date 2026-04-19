@@ -42,16 +42,14 @@ def create_app():
     jwt.init_app(app)
     bcrypt.init_app(app)
     mail.init_app(app)
-    CORS(app, resources={r"/api/*": {"origins": "*"}}, supports_credentials=True)
+    allowed_origins = os.getenv('CORS_ORIGINS', 'http://localhost:3000').split(',')
+    CORS(app, resources={r"/api/*": {"origins": [o.strip() for o in allowed_origins]}}, supports_credentials=True)
 
     # Blueprints
-    from app.routes import auth_bp, chat_bp, admin_bp
+    from app.routes import auth_bp, chat_bp, admin_bp, analyze_bp
     app.register_blueprint(auth_bp)
     app.register_blueprint(chat_bp)
     app.register_blueprint(admin_bp)
-
-    # Create tables
-    with app.app_context():
-        db.create_all()
+    app.register_blueprint(analyze_bp)
 
     return app

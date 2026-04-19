@@ -3,6 +3,18 @@ import { getMetrics, listUsers, updateUser, deleteUser, listConversations, getAu
 import { getUserRole } from '../services/auth';
 import { useNavigate } from 'react-router-dom';
 import { useIsMobile } from '../hooks/useMediaQuery';
+import axios from 'axios';
+
+const adminAPI = axios.create({ baseURL: 'http://localhost:5000/api' });
+adminAPI.interceptors.request.use(cfg => {
+  const token = localStorage.getItem('token');
+  if (token) cfg.headers.Authorization = `Bearer ${token}`;
+  return cfg;
+});
+const getDomainMetrics = (days = 30) => adminAPI.get(`/admin/metrics/domains?days=${days}`);
+const listEscalations = (page = 1) => adminAPI.get(`/admin/escalations?page=${page}`);
+const runEvaluation = () => adminAPI.get('/admin/evaluate/baseline');
+const setRetrievalMode = (mode) => adminAPI.put('/admin/config/retrieval-mode', { mode });
 
 export default function Admin() {
   const [tab, setTab]               = useState('metrics');
@@ -10,6 +22,10 @@ export default function Admin() {
   const [users, setUsers]           = useState([]);
   const [conversations, setConversations] = useState([]);
   const [auditLogs, setAuditLogs]   = useState([]);
+  const [domainMetrics, setDomainMetrics] = useState(null);
+  const [escalations, setEscalations] = useState([]);
+  const [evalReport, setEvalReport] = useState(null);
+  const [evalLoading, setEvalLoading] = useState(false);
   const [loading, setLoading]       = useState(false);
   const isMobile = useIsMobile();
   const navigate = useNavigate();
@@ -26,6 +42,8 @@ export default function Admin() {
       if (t === 'users')         { const r = await listUsers();         setUsers(r.data); }
       if (t === 'conversations') { const r = await listConversations(); setConversations(r.data.sessions); }
       if (t === 'audit')         { const r = await getAuditLogs();      setAuditLogs(r.data.logs); }
+      if (t === 'domains')       { const r = await getDomainMetrics(30); setDomainMetrics(r.data); }
+      if (t === 'escalations')   { const r = await listEscalations();   setEscalations(r.data.escalations); }
     } catch { /* silent */ }
     setLoading(false);
   };
@@ -43,7 +61,7 @@ export default function Admin() {
 
       {/* Tabs */}
       <div style={s.tabs} role="tablist">
-        {['metrics', 'users', 'conversations', 'audit'].map(t => (
+        {['metrics', 'domains', 'users', 'conversations', 'escalations', 'audit', 'evaluate'].map(t => (
           <button key={t} role="tab" aria-selected={tab === t}
             style={{ ...s.tab, ...(tab === t ? s.activeTab : {}) }}
             onClick={() => loadTab(t)}>
@@ -157,6 +175,119 @@ export default function Admin() {
           </table>
         </div>
       )}
+
+      {/* Domains */}
+      {!loading && tab === 'domains' && domainMetrics && (
+        <div>
+          <div style={s.domainInfo}>
+            <span>Retrieval mode: <strong style={{ color: '#9fa8da' }}>{domainMetrics.retrieval_mode}</strong></span>
+            <span style={{ marginLeft: 16 }}>Dataset entries: <strong style={{ color: '#9fa8da' }}>{domainMetrics.total_dataset_entries}</strong></span>
+            <span style={{ marginLeft: 16 }}>
+              Switch mode:{' '}
+              {['semantic', 'tfidf', 'hybrid'].map(m => (
+                <button key={m} style={{ ...s.modeBtn, ...(domainMetrics.retrieval_mode === m ? s.modeBtnActive : {}) }}
+                  onClick={async () => {
+                    try { await setRetrievalMode(m); const r = await getDomainMetrics(30); setDomainMetrics(r.data); } catch {}
+                  }}>{m}</button>
+              ))}
+            </span>
+          </div>
+          <div style={s.tableWrap}>
+            <table style={s.table}>
+              <thead><tr>{['Domain','Queries','Helpful','Not Helpful','No-Match %','Alert'].map(h => <th key={h} style={s.th}>{h}</th>)}</tr></thead>
+              <tbody>
+                {(domainMetrics.domains || []).map(d => (
+                  <tr key={d.domain}>
+                    <td style={s.td}>{d.domain || '—'}</td>
+                    <td style={s.td}>{d.total_queries}</td>
+                    <td style={s.td}>{d.helpful}</td>
+                    <td style={s.td}>{d.not_helpful}</td>
+                    <td style={s.td}>{d.no_match_rate_pct}%</td>
+                    <td style={s.td}>{d.alert ? <span style={{ color: '#ef9a9a' }}>⚠️ High no-match</span> : '✅'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Escalations */}
+      {!loading && tab === 'escalations' && (
+        <div style={s.tableWrap}>
+          <table style={s.table}>
+            <thead><tr>{['ID','Session','Domain','Topic','Status','Created'].map(h => <th key={h} style={s.th}>{h}</th>)}</tr></thead>
+            <tbody>
+              {escalations.map(e => (
+                <tr key={e.request_id}>
+                  <td style={s.td}>{e.request_id}</td>
+                  <td style={s.td}>{e.session_id}</td>
+                  <td style={s.td}>{e.legal_domain || '—'}</td>
+                  <td style={s.td}>{e.legal_topic}</td>
+                  <td style={s.td}>
+                    <span style={{ color: e.status === 'pending' ? '#ffcc80' : e.status === 'referred' ? '#a5d6a7' : '#9fa8da' }}>
+                      {e.status}
+                    </span>
+                  </td>
+                  <td style={s.td}>{new Date(e.created_at).toLocaleString()}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* Evaluate */}
+      {tab === 'evaluate' && (
+        <div>
+          <div style={{ marginBottom: 16 }}>
+            <button style={s.evalBtn} disabled={evalLoading}
+              onClick={async () => {
+                setEvalLoading(true);
+                try { const r = await runEvaluation(); setEvalReport(r.data); } catch (e) { setEvalReport({ error: e.message }); }
+                setEvalLoading(false);
+              }}>
+              {evalLoading ? 'Running evaluation...' : '▶ Run Baseline Evaluation'}
+            </button>
+            <span style={{ color: '#7986cb', fontSize: 12, marginLeft: 12 }}>
+              Compares TF-IDF baseline vs current retrieval mode on 50 labelled queries
+            </span>
+          </div>
+          {evalReport && !evalReport.error && (
+            <div>
+              <div style={s.evalGrid}>
+                {['tfidf_baseline', Object.keys(evalReport).find(k => k.startsWith('enhanced_'))].filter(Boolean).map(key => {
+                  const m = evalReport[key];
+                  if (!m || typeof m !== 'object') return null;
+                  return (
+                    <div key={key} style={s.evalCard}>
+                      <div style={s.evalCardTitle}>{key === 'tfidf_baseline' ? '📊 TF-IDF Baseline' : `🚀 Enhanced (${m.mode})`}</div>
+                      {[['MRR', m.mrr], ['Recall@5', m.recall_at_5], ['Avg Latency', `${m.avg_latency_ms}ms`], ['No-Match Rate', `${m.no_match_rate_pct}%`]].map(([label, val]) => (
+                        <div key={label} style={s.evalRow}>
+                          <span style={s.evalLabel}>{label}</span>
+                          <span style={s.evalVal}>{val}</span>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })}
+              </div>
+              {evalReport.delta && (
+                <div style={s.evalDelta}>
+                  <strong style={{ color: '#9fa8da' }}>Improvement Delta:</strong>
+                  {' '}MRR {evalReport.delta.mrr >= 0 ? '+' : ''}{evalReport.delta.mrr}
+                  {' '}· Recall@5 {evalReport.delta.recall_at_5 >= 0 ? '+' : ''}{evalReport.delta.recall_at_5}
+                  {' '}· {evalReport.improved ? <span style={{ color: '#a5d6a7' }}>✅ Enhanced mode outperforms baseline</span> : <span style={{ color: '#ef9a9a' }}>⚠️ No improvement detected</span>}
+                </div>
+              )}
+              {evalReport.recommendation && (
+                <div style={s.evalRec}>{evalReport.recommendation}</div>
+              )}
+            </div>
+          )}
+          {evalReport?.error && <div style={{ color: '#ef9a9a', marginTop: 12 }}>Error: {evalReport.error}</div>}
+        </div>
+      )}
     </div>
   );
 }
@@ -185,4 +316,18 @@ const s = {
   userCardEmail: { color: '#7986cb', fontSize: 12 },
   userCardRow:   { display: 'flex', alignItems: 'center', gap: 12 },
   userCardActions: { display: 'flex', gap: 10 },
+  // Domain metrics
+  domainInfo: { color: '#9fa8da', fontSize: 13, marginBottom: 12, padding: '8px 0', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
+  modeBtn:     { background: '#2f2f2f', border: '1px solid #3a3a5e', color: '#9fa8da', padding: '3px 10px', borderRadius: 4, cursor: 'pointer', fontSize: 12, marginLeft: 4 },
+  modeBtnActive: { background: '#3949ab', color: '#fff', border: '1px solid #3949ab' },
+  // Evaluate tab
+  evalBtn:   { background: '#3949ab', color: '#fff', border: 'none', padding: '8px 18px', borderRadius: 6, cursor: 'pointer', fontSize: 13 },
+  evalGrid:  { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 12, marginBottom: 16 },
+  evalCard:  { background: '#2f2f2f', borderRadius: 10, padding: '14px 16px', border: '1px solid #3a3a5e' },
+  evalCardTitle: { color: '#9fa8da', fontWeight: 600, fontSize: 13, marginBottom: 10 },
+  evalRow:   { display: 'flex', justifyContent: 'space-between', marginBottom: 6 },
+  evalLabel: { color: '#7986cb', fontSize: 12 },
+  evalVal:   { color: '#e8eaf6', fontSize: 12, fontWeight: 600 },
+  evalDelta: { background: '#1a1a2e', borderRadius: 8, padding: '10px 14px', fontSize: 13, color: '#c5cae9', marginBottom: 10 },
+  evalRec:   { background: '#2b1f1f', borderRadius: 8, padding: '10px 14px', fontSize: 12, color: '#ef9a9a', border: '1px solid #7b2d2d' },
 };

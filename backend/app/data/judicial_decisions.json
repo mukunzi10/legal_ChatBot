@@ -1,0 +1,74 @@
+[
+  {
+    "id": "JD001",
+    "case_name": "Prosecutor v. Nkurunziza",
+    "court": "High Court of Rwanda",
+    "year": 2018,
+    "domain": "criminal",
+    "holding": "The court held that premeditated murder requires proof of prior planning and deliberate intent, and sentenced the accused to life imprisonment under Article 104 of the Penal Code.",
+    "related_provision_ids": ["CRL001"]
+  },
+  {
+    "id": "JD002",
+    "case_name": "Mutabazi v. Habimana Enterprises Ltd",
+    "court": "Commercial High Court of Rwanda",
+    "year": 2019,
+    "domain": "civil",
+    "holding": "The court held that a contract signed under economic duress is voidable, and ordered rescission of the agreement and restitution of payments made, applying Article 18 of Law No. 45/2011.",
+    "related_provision_ids": ["CVL001", "CVL003"]
+  },
+  {
+    "id": "JD003",
+    "case_name": "Uwimana v. Rwanda Land Management Authority",
+    "court": "High Court of Rwanda",
+    "year": 2020,
+    "domain": "land",
+    "holding": "The court held that expropriation without prior payment of fair compensation violates Article 75 of Law No. 43/2013 and ordered the State to pay market-value compensation before taking possession.",
+    "related_provision_ids": ["LND001", "LND003"]
+  },
+  {
+    "id": "JD004",
+    "case_name": "Prosecutor v. Mukamana",
+    "court": "High Court of Rwanda",
+    "year": 2017,
+    "domain": "gbv",
+    "holding": "The court convicted the accused of rape under Article 16 of Law No. 59/2008 and sentenced him to 15 years imprisonment, finding that the victim's testimony corroborated by medical evidence was sufficient proof.",
+    "related_provision_ids": []
+  },
+  {
+    "id": "JD005",
+    "case_name": "Bizimana v. Bizimana",
+    "court": "Primary Court of Kigali",
+    "year": 2021,
+    "domain": "land",
+    "holding": "The court held that land acquired during marriage is jointly owned and must be divided equally upon divorce, regardless of which spouse's name appears on the land title, applying Article 52 of Law No. 43/2013.",
+    "related_provision_ids": ["LND007"]
+  },
+  {
+    "id": "JD006",
+    "case_name": "Prosecutor v. Habimana and Others",
+    "court": "High Court of Rwanda",
+    "year": 2019,
+    "domain": "criminal",
+    "holding": "The court held that participation in an organised criminal group engaged in drug trafficking constitutes an aggravating circumstance under Article 282 of the Penal Code, increasing the sentence to the maximum of 20 years.",
+    "related_provision_ids": ["CRL009"]
+  },
+  {
+    "id": "JD007",
+    "case_name": "Ntawukuliryayo v. Kigali City Council",
+    "court": "High Court of Rwanda",
+    "year": 2022,
+    "domain": "constitutional",
+    "holding": "The court held that the right to a fair hearing under Article 29 of the Constitution requires that administrative decisions affecting citizens' rights must be preceded by notice and an opportunity to be heard.",
+    "related_provision_ids": ["CON004"]
+  },
+  {
+    "id": "JD008",
+    "case_name": "Ingabire v. Rwanda Development Board",
+    "court": "Commercial High Court of Rwanda",
+    "year": 2020,
+    "domain": "commercial",
+    "holding": "The court held that a director who continued trading while the company was insolvent breached the duty of care under Article 180 of Law No. 17/2018 and was held personally liable for debts incurred after the point of insolvency.",
+    "related_provision_ids": ["COM003"]
+  }
+]

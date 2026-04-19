@@ -12,7 +12,7 @@ export default function Navbar() {
       <Link to="/" style={styles.brand}>⚖️ Rwanda Legal Chatbot</Link>
       <div style={styles.links}>
         <Link to="/chat" style={styles.link}>Chat</Link>
-        {auth && <Link to="/saved" style={styles.link}>📚 Saved</Link>}
+        {auth && <Link to="/saved" style={styles.link}>💾 Saved</Link>}
         {auth && role === 'admin' && <Link to="/admin" style={styles.link}>Admin</Link>}
         {auth ? (
           <>

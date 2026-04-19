@@ -42,11 +42,13 @@ class QueryLog(db.Model):
 
     query_id = db.Column(db.Integer, primary_key=True)
     session_id = db.Column(db.Integer, db.ForeignKey('chat_sessions.session_id'), nullable=False)
-    query_text_hashed = db.Column(db.String(255))  # hashed for anonymization
-    query_text = db.Column(db.Text)                # stored for admin QA only
+    query_text_hashed = db.Column(db.String(255))
+    query_text = db.Column(db.Text)
     response_summary = db.Column(db.Text)
     citations = db.Column(db.Text)
     rating = db.Column(db.SmallInteger, nullable=True)  # 1=up, -1=down, NULL=unrated
+    domain = db.Column(db.String(50), nullable=True)
+    retrieval_source = db.Column(db.String(20), nullable=True)  # semantic|tfidf|hybrid|no_match
     timestamp = db.Column(db.DateTime, default=datetime.utcnow)
 
     def to_dict(self, include_query=False):
@@ -56,6 +58,8 @@ class QueryLog(db.Model):
             'response_summary': self.response_summary,
             'citations': self.citations,
             'rating': self.rating,
+            'domain': self.domain,
+            'retrieval_source': self.retrieval_source,
             'timestamp': self.timestamp.isoformat()
         }
         return data
@@ -68,5 +72,21 @@ class EscalationRequest(db.Model):
     session_id = db.Column(db.Integer, db.ForeignKey('chat_sessions.session_id'), nullable=False)
     user_id = db.Column(db.Integer, db.ForeignKey('users.user_id'), nullable=True)
     legal_topic = db.Column(db.String(255))
+    legal_domain = db.Column(db.String(50), nullable=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     status = db.Column(db.Enum('pending', 'referred', 'closed'), default='pending')
+    referred_at = db.Column(db.DateTime, nullable=True)
+    closed_at = db.Column(db.DateTime, nullable=True)
+
+    def to_dict(self):
+        return {
+            'request_id': self.request_id,
+            'session_id': self.session_id,
+            'user_id': self.user_id,
+            'legal_topic': self.legal_topic,
+            'legal_domain': self.legal_domain,
+            'status': self.status,
+            'created_at': self.created_at.isoformat(),
+            'referred_at': self.referred_at.isoformat() if self.referred_at else None,
+            'closed_at': self.closed_at.isoformat() if self.closed_at else None,
+        }
