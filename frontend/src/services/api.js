@@ -9,11 +9,13 @@ API.interceptors.request.use((config) => {
   return config;
 });
 
-// Handle token expiration — redirect to login on 401
+// Handle token expiration — redirect to login on 401 (but NOT on login/register routes)
 API.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401) {
+    const url = error.config?.url || '';
+    const isAuthRoute = url.includes('/auth/login') || url.includes('/auth/register') || url.includes('/auth/reset-password');
+    if (error.response?.status === 401 && !isAuthRoute) {
       localStorage.removeItem('token');
       localStorage.removeItem('user');
       window.location.href = '/login';

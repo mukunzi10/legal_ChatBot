@@ -173,7 +173,7 @@ def domain_metrics():
         'period_days': days,
         'domains': result,
         'retrieval_mode': nlp_service.retrieval_engine.mode,
-        'total_dataset_entries': len(nlp_service.dataset),
+        'total_dataset_entries': len(nlp_service.retrieval_engine.articles),
     }), 200
 
 
@@ -301,3 +301,287 @@ def get_usability_report():
         return jsonify(report), 200
     except Exception as e:
         return jsonify({'error': f'Failed to generate report: {str(e)}'}), 500
+
+
+# ── FR4.3: CSV / PDF Export ───────────────────────────────────────────────────
+
+@admin_bp.route('/reports/export', methods=['GET'])
+@admin_required
+def export_report():
+    """
+    Export usage report as CSV or PDF.
+    Query params:
+      format = csv | pdf  (default: csv)
+      period = weekly | monthly  (default: monthly)
+    """
+    import csv
+    import io
+    from flask import make_response
+
+    fmt    = request.args.get('format', 'csv').lower()
+    period = request.args.get('period', 'monthly').lower()
+
+    days = 7 if period == 'weekly' else 30
+    since = datetime.utcnow() - timedelta(days=days)
+
+    # Gather data
+    rows = db.session.query(
+        QueryLog.domain,
+        db.func.count(QueryLog.query_id).label('total'),
+        db.func.sum(db.case((QueryLog.rating == 1,  1), else_=0)).label('helpful'),
+        db.func.sum(db.case((QueryLog.rating == -1, 1), else_=0)).label('not_helpful'),
+        db.func.sum(db.case((QueryLog.retrieval_source == 'no_match', 1), else_=0)).label('no_match'),
+    ).filter(QueryLog.timestamp >= since).group_by(QueryLog.domain).all()
+
+    total_queries  = db.session.query(db.func.count(QueryLog.query_id)).filter(QueryLog.timestamp >= since).scalar() or 0
+    active_users   = User.query.filter_by(is_active=True).count()
+    total_sessions = ChatSession.query.filter(ChatSession.started_at >= since).count()
+
+    report_title = f"Rwanda Legal Chatbot — {period.capitalize()} Usage Report"
+    generated_at = datetime.utcnow().strftime('%Y-%m-%d %H:%M UTC')
+
+    if fmt == 'csv':
+        output = io.StringIO()
+        writer = csv.writer(output)
+
+        # Header block
+        writer.writerow([report_title])
+        writer.writerow([f'Generated: {generated_at}'])
+        writer.writerow([f'Period: Last {days} days'])
+        writer.writerow([])
+
+        # Summary
+        writer.writerow(['SUMMARY'])
+        writer.writerow(['Total Queries', total_queries])
+        writer.writerow(['Active Users', active_users])
+        writer.writerow(['Sessions', total_sessions])
+        writer.writerow([])
+
+        # Domain breakdown
+        writer.writerow(['DOMAIN BREAKDOWN'])
+        writer.writerow(['Domain', 'Total Queries', 'Helpful', 'Not Helpful', 'No-Match', 'No-Match %'])
+        for r in rows:
+            total = r.total or 0
+            no_match = r.no_match or 0
+            pct = round(no_match / total * 100, 1) if total > 0 else 0
+            writer.writerow([r.domain or 'unknown', total, r.helpful or 0, r.not_helpful or 0, no_match, f'{pct}%'])
+
+        csv_data = output.getvalue()
+        response = make_response(csv_data)
+        response.headers['Content-Type'] = 'text/csv'
+        response.headers['Content-Disposition'] = f'attachment; filename=lcs_report_{period}_{datetime.utcnow().strftime("%Y%m%d")}.csv'
+        return response
+
+    elif fmt == 'pdf':
+        try:
+            from reportlab.lib.pagesizes import A4
+            from reportlab.lib import colors
+            from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
+            from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+            from reportlab.lib.units import cm
+
+            buf = io.BytesIO()
+            doc = SimpleDocTemplate(buf, pagesize=A4, topMargin=2*cm, bottomMargin=2*cm)
+            styles = getSampleStyleSheet()
+            story  = []
+
+            # Title
+            title_style = ParagraphStyle('title', parent=styles['Heading1'], fontSize=16, spaceAfter=6)
+            story.append(Paragraph(report_title, title_style))
+            story.append(Paragraph(f'Generated: {generated_at} | Period: Last {days} days', styles['Normal']))
+            story.append(Spacer(1, 0.4*cm))
+
+            # Summary table
+            summary_data = [
+                ['Metric', 'Value'],
+                ['Total Queries', str(total_queries)],
+                ['Active Users', str(active_users)],
+                ['Sessions', str(total_sessions)],
+            ]
+            t = Table(summary_data, colWidths=[8*cm, 6*cm])
+            t.setStyle(TableStyle([
+                ('BACKGROUND', (0,0), (-1,0), colors.HexColor('#1a237e')),
+                ('TEXTCOLOR',  (0,0), (-1,0), colors.white),
+                ('FONTSIZE',   (0,0), (-1,-1), 10),
+                ('GRID',       (0,0), (-1,-1), 0.5, colors.grey),
+                ('ROWBACKGROUNDS', (0,1), (-1,-1), [colors.white, colors.HexColor('#f5f5f5')]),
+            ]))
+            story.append(t)
+            story.append(Spacer(1, 0.5*cm))
+
+            # Domain breakdown table
+            story.append(Paragraph('Domain Breakdown', styles['Heading2']))
+            domain_data = [['Domain', 'Queries', 'Helpful', 'Not Helpful', 'No-Match', 'No-Match %']]
+            for r in rows:
+                total = r.total or 0
+                no_match = r.no_match or 0
+                pct = round(no_match / total * 100, 1) if total > 0 else 0
+                domain_data.append([r.domain or 'unknown', str(total), str(r.helpful or 0), str(r.not_helpful or 0), str(no_match), f'{pct}%'])
+
+            dt = Table(domain_data, colWidths=[4*cm, 2.5*cm, 2.5*cm, 3*cm, 2.5*cm, 3*cm])
+            dt.setStyle(TableStyle([
+                ('BACKGROUND', (0,0), (-1,0), colors.HexColor('#3949ab')),
+                ('TEXTCOLOR',  (0,0), (-1,0), colors.white),
+                ('FONTSIZE',   (0,0), (-1,-1), 9),
+                ('GRID',       (0,0), (-1,-1), 0.5, colors.grey),
+                ('ROWBACKGROUNDS', (0,1), (-1,-1), [colors.white, colors.HexColor('#f5f5f5')]),
+            ]))
+            story.append(dt)
+
+            doc.build(story)
+            pdf_data = buf.getvalue()
+            response = make_response(pdf_data)
+            response.headers['Content-Type'] = 'application/pdf'
+            response.headers['Content-Disposition'] = f'attachment; filename=lcs_report_{period}_{datetime.utcnow().strftime("%Y%m%d")}.pdf'
+            return response
+
+        except ImportError:
+            # reportlab not installed — fall back to CSV
+            return jsonify({'error': 'PDF export requires reportlab. Install with: pip install reportlab. Use format=csv instead.'}), 501
+
+    return jsonify({'error': 'format must be csv or pdf'}), 400
+
+
+# ── FR3.6: Flag outdated legal documents ─────────────────────────────────────
+
+@admin_bp.route('/knowledge-base/outdated', methods=['GET'])
+@admin_required
+def get_outdated_documents():
+    """
+    FR3.6: Return dataset entries not verified within 90 days.
+    Checks publication_date field; flags entries older than 90 days without a recent update.
+    """
+    import json
+    from datetime import timezone
+
+    threshold_days = request.args.get('days', 90, type=int)
+    cutoff = datetime.utcnow() - timedelta(days=threshold_days)
+
+    # Load all datasets and check publication dates
+    data_dir = os.path.join(os.path.dirname(__file__), '..', 'data')
+    dataset_files = [
+        'gbv_family_law_dataset_v2.json', 'criminal_law_dataset.json',
+        'civil_law_dataset.json', 'land_law_dataset.json',
+        'commercial_law_dataset.json', 'constitutional_law_dataset.json'
+    ]
+
+    outdated = []
+    current  = []
+
+    for filename in dataset_files:
+        path = os.path.join(data_dir, filename)
+        if not os.path.exists(path):
+            continue
+        with open(path, 'r', encoding='utf-8') as f:
+            entries = json.load(f)
+
+        for entry in entries:
+            pub_date_str = entry.get('publication_date', '')
+            entry_info = {
+                'id':               entry.get('id', ''),
+                'domain':           entry.get('domain', ''),
+                'source_law':       entry.get('source_law', ''),
+                'article_reference':entry.get('article_reference', ''),
+                'publication_date': pub_date_str,
+                'source_file':      filename,
+            }
+
+            if not pub_date_str:
+                entry_info['flag'] = 'missing_date'
+                outdated.append(entry_info)
+                continue
+
+            try:
+                pub_date = datetime.strptime(pub_date_str[:10], '%Y-%m-%d')
+                if pub_date < cutoff:
+                    entry_info['flag'] = 'outdated'
+                    entry_info['days_since_publication'] = (datetime.utcnow() - pub_date).days
+                    outdated.append(entry_info)
+                else:
+                    current.append(entry_info)
+            except ValueError:
+                entry_info['flag'] = 'invalid_date_format'
+                outdated.append(entry_info)
+
+    return jsonify({
+        'threshold_days': threshold_days,
+        'cutoff_date': cutoff.strftime('%Y-%m-%d'),
+        'total_checked': len(outdated) + len(current),
+        'outdated_count': len(outdated),
+        'current_count': len(current),
+        'outdated_entries': outdated[:50],  # cap at 50 for response size
+        'summary': {
+            'missing_date': sum(1 for e in outdated if e.get('flag') == 'missing_date'),
+            'outdated': sum(1 for e in outdated if e.get('flag') == 'outdated'),
+            'invalid_format': sum(1 for e in outdated if e.get('flag') == 'invalid_date_format'),
+        }
+    }), 200
+
+
+# ── FR3.2/FR3.3: Legal Reviewer content management ───────────────────────────
+
+@admin_bp.route('/knowledge-base/entries', methods=['GET'])
+@admin_required
+def list_kb_entries():
+    """List all knowledge base entries with metadata for review."""
+    import json
+
+    data_dir = os.path.join(os.path.dirname(__file__), '..', 'data')
+    dataset_files = [
+        'gbv_family_law_dataset_v2.json', 'criminal_law_dataset.json',
+        'civil_law_dataset.json', 'land_law_dataset.json',
+        'commercial_law_dataset.json', 'constitutional_law_dataset.json'
+    ]
+
+    all_entries = []
+    for filename in dataset_files:
+        path = os.path.join(data_dir, filename)
+        if not os.path.exists(path):
+            continue
+        with open(path, 'r', encoding='utf-8') as f:
+            entries = json.load(f)
+        for e in entries:
+            all_entries.append({
+                'id':                e.get('id'),
+                'domain':            e.get('domain'),
+                'source_law':        e.get('source_law'),
+                'article_reference': e.get('article_reference'),
+                'intent':            e.get('intent'),
+                'publication_date':  e.get('publication_date'),
+                'source_file':       filename,
+            })
+
+    domain_filter = request.args.get('domain')
+    if domain_filter:
+        all_entries = [e for e in all_entries if e.get('domain') == domain_filter]
+
+    return jsonify({
+        'total': len(all_entries),
+        'entries': all_entries,
+        'domains': list({e['domain'] for e in all_entries if e.get('domain')}),
+    }), 200
+
+
+@admin_bp.route('/model/status', methods=['GET'])
+@admin_required
+def model_status():
+    """Return current model status and training metrics (FR4 — model card)."""
+    import json
+
+    model_card_path = os.path.join(os.path.dirname(__file__), '..', 'data', 'model_card.json')
+    try:
+        with open(model_card_path, 'r', encoding='utf-8') as f:
+            card = json.load(f)
+    except Exception:
+        card = {}
+
+    return jsonify({
+        'model_name':       card.get('model_name', 'unknown'),
+        'fine_tuning':      card.get('fine_tuning', {}),
+        'active_mode':      nlp_service.retrieval_engine.mode,
+        'total_articles':   len(nlp_service.retrieval_engine.articles),
+        'evaluation':       card.get('evaluation', {}),
+        'performance':      card.get('performance', {}),
+        'training_dataset': card.get('training_dataset', {}),
+        'semantic_embeddings': card.get('semantic_embeddings', {}),
+    }), 200

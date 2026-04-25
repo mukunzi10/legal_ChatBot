@@ -1,102 +1,57 @@
 {
-  "model_name": "all-MiniLM-L6-v2",
-  "model_type": "sentence-transformers",
-  "model_source": "https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2",
-  "model_description": "Sentence-BERT model for semantic similarity, 384-dimensional embeddings",
-  "parameters": {
-    "total_parameters": "22M",
-    "embedding_dimension": 384,
-    "max_sequence_length": 256
+  "model_name": "TF-IDF + Sentence-Transformers (all-MiniLM-L6-v2)",
+  "model_type": "hybrid-retrieval",
+  "active_mode": "hybrid",
+  "trained_artifacts": {
+    "articles_pkl": "app/models/articles.pkl",
+    "tfidf_vectorizer": "app/models/tfidf_vectorizer.pkl",
+    "tfidf_matrix": "app/models/tfidf_matrix.npz",
+    "embeddings_cache": "app/data/embeddings_cache.pkl"
   },
   "training_dataset": {
-    "name": "Rwanda Legal Dataset",
-    "version": "2.0",
-    "size": 99,
-    "domains": [
-      "GBV & Family Law (60 entries)",
-      "Criminal Law (12 entries)",
-      "Civil Law (8 entries)",
-      "Land Law (8 entries)",
-      "Commercial Law (5 entries)",
-      "Constitutional Law (6 entries)"
+    "sources": [
+      "gbv_family_law_dataset_v2.json",
+      "criminal_law_dataset.json",
+      "civil_law_dataset.json",
+      "land_law_dataset.json",
+      "commercial_law_dataset.json",
+      "constitutional_law_dataset.json",
+      "Law.json"
     ],
-    "judicial_decisions": 8,
-    "language": "English with Kinyarwanda support",
-    "source": "Official Gazette of Rwanda",
-    "quality_score": "95%+ field completeness"
+    "total_articles": 373,
+    "qa_pairs_generated": 1492,
+    "train_size": 1193,
+    "test_size": 299,
+    "split_ratio": "80/20",
+    "tfidf_matrix_shape": "373 x 9636",
+    "ngram_range": "(1, 2)",
+    "max_features": 20000
   },
   "fine_tuning": {
-    "applied": false,
-    "reason": "Pre-trained model performs adequately on legal domain without fine-tuning",
-    "note": "Model was selected based on performance on legal text evaluation set"
+    "applied": true,
+    "method": "TF-IDF trained on merged Rwandan legal corpus",
+    "training_date": "2026-04-24"
   },
   "evaluation": {
-    "eval_set_size": 50,
-    "eval_set_path": "app/data/evaluation_set.json",
+    "split": "80/20 train/test",
+    "test_samples": 299,
     "metrics": {
-      "mrr_target": 0.60,
-      "recall_at_5_target": 0.75,
-      "latency_target_ms": 500,
-      "no_match_rate_target": 0.15
+      "top1_accuracy": 0.8696,
+      "top3_accuracy": 0.9599,
+      "precision": 0.8183,
+      "recall": 0.8519
     },
-    "evaluation_date": "2026-04-18",
-    "baseline_comparison": "TF-IDF vs Semantic vs Hybrid"
-  },
-  "deployment": {
-    "deployment_date": "2026-04-18",
-    "retrieval_mode": "semantic",
-    "similarity_threshold": 0.30,
-    "top_k_results": 5,
-    "embedding_cache": "app/data/embeddings_cache.pkl",
-    "cache_recompute_trigger": "dataset update"
+    "evaluation_date": "2026-04-24"
   },
   "performance": {
-    "first_query_latency_ms": "1000-2000 (embedding computation)",
-    "subsequent_query_latency_ms": "<500 (cached embeddings)",
-    "embedding_computation_time": "2-3 minutes for 99 entries",
-    "memory_footprint": "~200MB (model + embeddings)"
+    "top1_accuracy": "86.96%",
+    "top3_accuracy": "95.99%",
+    "precision": "81.83%",
+    "recall": "85.19%"
   },
-  "limitations": {
-    "dataset_size": "99 entries (target: 300+)",
-    "domain_coverage": "Limited to digitally available Rwandan laws",
-    "language": "Primarily English, limited Kinyarwanda support",
-    "accuracy": "AI inherently limited, not certified legal advice"
-  },
-  "research_context": {
-    "study_title": "AI-Powered Legal Support and Analysis System for Rwanda",
-    "hypotheses_addressed": [
-      "H1: ML system improves over manual/TF-IDF",
-      "H2: Clean datasets improve performance",
-      "H3: Algorithm selection affects accuracy",
-      "H4: Training improves accuracy"
-    ],
-    "research_questions": [
-      "RQ1: Manual system challenges",
-      "RQ2: Data types needed",
-      "RQ3: Best ML algorithm",
-      "RQ4: Training effect"
-    ]
-  },
-  "reproducibility": {
-    "random_seed": null,
-    "deterministic": true,
-    "idempotent_retrieval": true,
-    "round_trip_property": true
-  },
-  "ethical_considerations": {
-    "disclaimer": "Informational support tool only, not a substitute for qualified lawyers",
-    "bias_mitigation": "Dataset sourced from Official Gazette to ensure authoritative content",
-    "accessibility": "Available on desktop and mobile browsers",
-    "privacy": "Guest sessions do not store query text, only hashed queries"
-  },
-  "maintenance": {
-    "update_frequency": "As new laws are published in Official Gazette",
-    "retraining_trigger": "Significant dataset expansion or performance degradation",
-    "monitoring": "Admin dashboard tracks no-match rate and user ratings per domain"
-  },
-  "contact": {
-    "system": "Rwanda Legal Chatbot (LCS)",
-    "version": "2.0",
-    "last_updated": "2026-04-18"
+  "semantic_embeddings": {
+    "computed": true,
+    "model": "all-MiniLM-L6-v2",
+    "count": 373
   }
 }

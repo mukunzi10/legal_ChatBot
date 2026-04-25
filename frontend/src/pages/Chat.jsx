@@ -23,6 +23,7 @@ export default function Chat() {
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [lastDomain, setLastDomain] = useState(null);
   const [showDocAnalyzer, setShowDocAnalyzer] = useState(false);
+  const [activeCitation, setActiveCitation] = useState(null); // {citation, article}
   const autoSavedRef = useRef(false);
   const bottomRef = useRef(null);
   const textareaRef = useRef(null);
@@ -83,6 +84,7 @@ export default function Chat() {
         domain: data.domain,
         domainLabel: data.domain_label,
         queryId: data.query_id,
+        source: data.source,
       }]);
       
       // Only auto-save for authenticated users with non-guest sessions
@@ -146,6 +148,9 @@ export default function Chat() {
   };
   const isEmpty = messages.length === 0;
 
+  // Dynamic styles based on theme
+  const s = makeStyles(theme);
+
   return (
     <div style={{ ...s.page, background: theme.bg }}>
 
@@ -162,9 +167,12 @@ export default function Chat() {
           <div style={s.emptyIcon}>⚖️</div>
           <h2 style={{ ...s.emptyTitle, color: theme.text }}>Rwanda Legal Assistant</h2>
           <p style={{ ...s.emptySubtitle, color: theme.textMuted }}>
-            Get instant answers about Rwandan law. Ask about family law, criminal law, land rights, GBV protection, and more.
+            Powered by trained AI — 271 law articles, 85.71% accuracy. Ask about family law, criminal law, land rights, GBV, and more.
           </p>
-          <div style={{ ...s.rolePill, background: theme.bgCard, color: theme.textMuted, border: `1px solid ${theme.border}` }}>{roleLabel}</div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center', marginTop: 4 }}>
+            <div style={{ ...s.rolePill, background: theme.bgCard, color: theme.textMuted, border: `1px solid ${theme.border}` }}>{roleLabel}</div>
+            <div style={{ ...s.rolePill, background: '#1a2e1a', color: '#4caf50', border: '1px solid #2e4a2e', fontSize: 12 }}>🤖 Trained Model Active</div>
+          </div>
         </div>
       )}
 
@@ -181,6 +189,9 @@ export default function Chat() {
                   ? <p style={s.msgText}>{msg.text}</p>
                   : <>
                       {msg.domain && <DomainBadge domain={msg.domain} domainLabel={msg.domainLabel} />}
+                      {msg.source === 'trained_model' && (
+                        <span style={s.modelBadge}>🤖 Trained Model</span>
+                      )}
                       <RoleResponse text={msg.text} role={sessionRole} />
                     </>
                 }
@@ -188,12 +199,21 @@ export default function Chat() {
                 {/* Citations */}
                 {msg.citations?.length > 0 && (
                   <div style={s.citations}>
-                    <div style={s.citationsHeader}>📚 Legal References:</div>
-                    {msg.citations.map((c, j) => (
-                      <span key={j} style={{ ...s.citation, background: theme.bgCard, color: theme.textMuted, border: `1px solid ${theme.border}` }} title={c.citation_text || c.article}>
-                        📖 {c.citation_text || c.article}
-                      </span>
-                    ))}
+                    <div style={s.citationsHeader}>📚 Legal References ({msg.citations.length}):</div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
+                      {msg.citations.map((c, j) => (
+                        <button
+                          key={j}
+                          onClick={() => setActiveCitation(c)}
+                          style={{ ...s.citation, background: theme.bgCard, color: theme.accent, border: `1px solid ${theme.border}`, cursor: 'pointer', textAlign: 'left' }}
+                          title="Click to view full article"
+                        >
+                          📖 {c.article || c.article_number
+                            ? `${c.article || ('Art. ' + c.article_number)}${c.title ? ' — ' + c.title : ''}`
+                            : c.citation_text}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 )}
 
@@ -318,123 +338,211 @@ export default function Chat() {
           40% { transform: translateY(-6px); opacity: 1; }
         }
       `}</style>
+
+      {/* Citation detail popup */}
+      {activeCitation && (
+        <CitationPopup
+          citation={activeCitation}
+          theme={theme}
+          onClose={() => setActiveCitation(null)}
+        />
+      )}
     </div>
   );
 }
 
-const s = {
-  page: {
-    flex: 1, display: 'flex', flexDirection: 'column',
-    position: 'relative', overflow: 'hidden'
-  },
+// Dynamic styles — fully theme-aware for light and dark mode
+function makeStyles(t) {
+  const isDark = t.bg !== '#f5f5f0';
+  return {
+    page: { flex: 1, display: 'flex', flexDirection: 'column', position: 'relative', overflow: 'hidden' },
 
-  // Empty state
-  emptyState: {
-    flex: 1, display: 'flex', flexDirection: 'column',
-    alignItems: 'center', justifyContent: 'center',
-    gap: 16, padding: '0 24px', marginBottom: 120
-  },
-  emptyIcon:     { fontSize: 56, marginBottom: 8 },
-  emptyTitle:    { color: '#ececec', fontSize: 26, fontWeight: 600, margin: 0 },
-  emptySubtitle: { color: '#8e8ea0', fontSize: 16, margin: 0, textAlign: 'center', maxWidth: 520, lineHeight: 1.5 },
-  rolePill:      { background: '#2f2f2f', color: '#9fa8da', padding: '8px 18px', borderRadius: 20, fontSize: 14, border: '1px solid #3a3a5e', marginTop: 8 },
+    // Empty state
+    emptyState:    { flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 16, padding: '0 24px', marginBottom: 120 },
+    emptyIcon:     { fontSize: 56, marginBottom: 8 },
+    emptyTitle:    { color: t.text, fontSize: 26, fontWeight: 600, margin: 0 },
+    emptySubtitle: { color: t.textMuted, fontSize: 16, margin: 0, textAlign: 'center', maxWidth: 520, lineHeight: 1.5 },
+    rolePill:      { padding: '8px 18px', borderRadius: 20, fontSize: 14, marginTop: 8 },
 
-  // Messages
-  messages: {
-    flex: 1, overflowY: 'auto', padding: '24px 0 160px',
-    display: 'flex', flexDirection: 'column', gap: 24,
-    scrollbarWidth: 'thin', scrollbarColor: '#3a3a3a transparent'
-  },
-  userRow: { display: 'flex', justifyContent: 'flex-end', padding: '0 24px' },
-  botRow:  { display: 'flex', alignItems: 'flex-start', gap: 12, padding: '0 24px', maxWidth: 780, width: '100%', margin: '0 auto', boxSizing: 'border-box' },
-  botAvatar: {
-    width: 32, height: 32, borderRadius: '50%',
-    display: 'flex', alignItems: 'center', justifyContent: 'center',
-    fontSize: 16, flexShrink: 0, marginTop: 2
-  },
-  userBubble: {
-    background: '#2f2f2f', color: '#ececec',
-    padding: '12px 16px', borderRadius: 18, maxWidth: '75%',
-    fontSize: 14, lineHeight: 1.6
-  },
-  botBubble: {
-    flex: 1, color: '#ececec',
-    padding: '4px 0', fontSize: 14, lineHeight: 1.7
-  },
-  msgText:  { margin: 0, whiteSpace: 'pre-wrap' },
-  casesSection: { marginTop: 10 },
-  casesLabel: { fontSize: 11, color: '#7986cb', textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 4 },
-  citations: { marginTop: 12, display: 'flex', flexDirection: 'column', gap: 8 },
-  citationsHeader: { fontSize: 12, color: '#7986cb', fontWeight: 600, marginBottom: 4 },
-  citation:  { background: '#2f2f2f', color: '#9fa8da', padding: '6px 12px', borderRadius: 8, fontSize: 12, border: '1px solid #3a3a5e', display: 'inline-block', marginRight: 6, marginBottom: 4, cursor: 'default', transition: 'all 0.2s' },
-  ratingRow: { display: 'flex', alignItems: 'center', gap: 8, marginTop: 10 },
-  rateBtn:   { background: 'none', border: 'none', cursor: 'pointer', fontSize: 15, color: '#8e8ea0', padding: '2px 4px' },
-  ratedText: { fontSize: 12, color: '#8e8ea0', marginTop: 8, display: 'block' },
-  escalateBtn: {
-    background: 'none', border: '1px solid #3a3a5e', color: '#9fa8da',
-    padding: '3px 10px', borderRadius: 12, cursor: 'pointer', fontSize: 12, marginLeft: 4
-  },
-  registerBtn: {
-    marginTop: 10, background: '#3949ab', color: '#fff',
-    border: 'none', padding: '6px 14px', borderRadius: 8, cursor: 'pointer', fontSize: 13
-  },
+    // Messages
+    messages: { flex: 1, overflowY: 'auto', padding: '24px 0 160px', display: 'flex', flexDirection: 'column', gap: 24, scrollbarWidth: 'thin', scrollbarColor: `${t.border} transparent` },
+    userRow:  { display: 'flex', justifyContent: 'flex-end', padding: '0 24px' },
+    botRow:   { display: 'flex', alignItems: 'flex-start', gap: 12, padding: '0 24px', maxWidth: 780, width: '100%', margin: '0 auto', boxSizing: 'border-box' },
+    botAvatar: { width: 32, height: 32, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 16, flexShrink: 0, marginTop: 2 },
 
-  // Thinking dots
-  thinking: { display: 'flex', gap: 4, alignItems: 'center', padding: '8px 0' },
-  thinkingText: { color: '#9fa8da', fontSize: 13, marginRight: 8 },
-  dot: {
-    width: 7, height: 7, borderRadius: '50%', background: '#8e8ea0',
-    display: 'inline-block',
-    animation: 'bounce 1.2s infinite ease-in-out'
-  },
+    userBubble: { background: t.userBubble, color: t.userText, padding: '12px 16px', borderRadius: 18, maxWidth: '75%', fontSize: 14, lineHeight: 1.6 },
+    botBubble:  { flex: 1, color: t.botText, padding: '4px 0', fontSize: 14, lineHeight: 1.7 },
+    msgText:    { margin: 0, whiteSpace: 'pre-wrap', color: t.userText },
 
-  // Input bar
-  inputWrap: {
-    position: 'absolute', bottom: 0, left: 0, right: 0,
-    padding: '0 16px 20px',
-  },
-  limitBar: {
-    textAlign: 'center', fontSize: 13, color: '#8e8ea0',
-    padding: '8px 0 6px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8
-  },
-  upgradeBtn: {
-    background: 'none', border: 'none', color: '#9fa8da',
-    cursor: 'pointer', fontSize: 13, textDecoration: 'underline', padding: 0
-  },
-  inputBox: {
-    display: 'flex', alignItems: 'flex-end', gap: 8,
-    background: '#2f2f2f', border: '1px solid #3a3a5e',
-    borderRadius: 16, padding: '10px 12px',
-    maxWidth: 760, margin: '0 auto',
-    boxShadow: '0 4px 24px rgba(0,0,0,0.4)'
-  },
-  plusBtn: {
-    width: 32, height: 32, borderRadius: '50%',
-    border: 'none', fontSize: 20, cursor: 'pointer',
-    display: 'flex', alignItems: 'center', justifyContent: 'center',
-    flexShrink: 0, marginBottom: 2, lineHeight: 1
-  },
-  docBtn: {
-    width: 32, height: 32, borderRadius: '50%',
-    border: 'none', fontSize: 16, cursor: 'pointer',
-    display: 'flex', alignItems: 'center', justifyContent: 'center',
-    flexShrink: 0, marginBottom: 2,
-  },
-  textarea: {
-    flex: 1, background: 'transparent', border: 'none', outline: 'none',
-    color: '#ececec', fontSize: 15, resize: 'none', lineHeight: 1.5,
-    fontFamily: 'inherit', padding: '4px 0', minHeight: 24, maxHeight: 160,
-    overflowY: 'auto'
-  },
-  inputRight: { display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0, marginBottom: 2 },
-  roleTag:    { color: '#8e8ea0', fontSize: 12, whiteSpace: 'nowrap' },
-  sendBtn: {
-    width: 32, height: 32, borderRadius: '50%',
-    background: '#3a3a5e', border: 'none', color: '#8e8ea0',
-    fontSize: 16, cursor: 'not-allowed', display: 'flex',
-    alignItems: 'center', justifyContent: 'center', transition: 'all 0.15s'
-  },
-  sendBtnActive: {
-    background: '#c2410c', color: '#fff', cursor: 'pointer'
-  }
-};
+    casesSection:    { marginTop: 10 },
+    casesLabel:      { fontSize: 11, color: t.accent, textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 4 },
+    citations:       { marginTop: 12, display: 'flex', flexDirection: 'column', gap: 8 },
+    citationsHeader: { fontSize: 12, color: t.accent, fontWeight: 600, marginBottom: 4 },
+    citation:        { background: t.bgCard, color: t.textMuted, padding: '6px 12px', borderRadius: 8, fontSize: 12, border: `1px solid ${t.border}`, display: 'inline-block', marginRight: 6, marginBottom: 4, cursor: 'default' },
+    modelBadge:      { display: 'inline-block', background: isDark ? '#1a2e1a' : '#e8f5e9', color: '#2e7d32', border: '1px solid #a5d6a7', borderRadius: 10, fontSize: 11, padding: '2px 8px', marginBottom: 6 },
+
+    ratingRow:   { display: 'flex', alignItems: 'center', gap: 8, marginTop: 10 },
+    rateBtn:     { background: 'none', border: 'none', cursor: 'pointer', fontSize: 15, color: t.textMuted, padding: '2px 4px' },
+    ratedText:   { fontSize: 12, color: t.textMuted, marginTop: 8, display: 'block' },
+    escalateBtn: { background: 'none', border: `1px solid ${t.border}`, color: t.textMuted, padding: '3px 10px', borderRadius: 12, cursor: 'pointer', fontSize: 12, marginLeft: 4 },
+    registerBtn: { marginTop: 10, background: t.accent, color: '#fff', border: 'none', padding: '6px 14px', borderRadius: 8, cursor: 'pointer', fontSize: 13 },
+
+    // Thinking dots
+    thinking:     { display: 'flex', gap: 4, alignItems: 'center', padding: '8px 0' },
+    thinkingText: { color: t.textMuted, fontSize: 13, marginRight: 8 },
+    dot:          { width: 7, height: 7, borderRadius: '50%', background: t.textMuted, display: 'inline-block', animation: 'bounce 1.2s infinite ease-in-out' },
+
+    // Input bar
+    inputWrap: { position: 'absolute', bottom: 0, left: 0, right: 0, padding: '0 16px 20px' },
+    limitBar:  { textAlign: 'center', fontSize: 13, color: t.textMuted, padding: '8px 0 6px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 },
+    upgradeBtn:{ background: 'none', border: 'none', color: t.accent, cursor: 'pointer', fontSize: 13, textDecoration: 'underline', padding: 0 },
+
+    inputBox: {
+      display: 'flex', alignItems: 'flex-end', gap: 8,
+      background: t.bgInput, border: `1px solid ${t.inputBorder}`,
+      borderRadius: 16, padding: '10px 12px',
+      maxWidth: 760, margin: '0 auto',
+      boxShadow: `0 4px 24px ${t.shadow}`,
+    },
+    plusBtn: { width: 32, height: 32, borderRadius: '50%', border: 'none', fontSize: 20, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, marginBottom: 2, lineHeight: 1, background: t.border, color: t.text },
+    docBtn:  { width: 32, height: 32, borderRadius: '50%', border: 'none', fontSize: 16, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, marginBottom: 2, background: t.border, color: t.text },
+    textarea: { flex: 1, background: 'transparent', border: 'none', outline: 'none', color: t.text, fontSize: 15, resize: 'none', lineHeight: 1.5, fontFamily: 'inherit', padding: '4px 0', minHeight: 24, maxHeight: 160, overflowY: 'auto' },
+    inputRight: { display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0, marginBottom: 2 },
+    roleTag:    { color: t.textFaint, fontSize: 12, whiteSpace: 'nowrap' },
+    sendBtn:       { width: 32, height: 32, borderRadius: '50%', background: t.border, border: 'none', color: t.textMuted, fontSize: 16, cursor: 'not-allowed', display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'all 0.15s' },
+    sendBtnActive: { background: '#c2410c', color: '#fff', cursor: 'pointer' },
+  };
+}
+
+// ── Citation detail popup ─────────────────────────────────────────────────────
+function CitationPopup({ citation, theme, onClose }) {
+  const [article, setArticle] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    const fetchArticle = async () => {
+      try {
+        const { default: axios } = await import('axios');
+        const id = citation.id || citation.article_number || '';
+        const res = await axios.get(`http://localhost:5000/api/chat/article/${encodeURIComponent(id)}`);
+        setArticle(res.data);
+      } catch {
+        // Fallback: build from citation data directly
+        setArticle({
+          article_number: citation.article_number || citation.article || '',
+          title:          citation.title || citation.law || '',
+          description:    citation.description || citation.citation_text || '',
+          law_name:       citation.law || citation.source_law || '',
+          publication_year: citation.publication_year || '',
+        });
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchArticle();
+  }, [citation]);
+
+  // Close on Escape
+  useEffect(() => {
+    const handler = (e) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', handler);
+    return () => document.removeEventListener('keydown', handler);
+  }, [onClose]);
+
+  return (
+    <>
+      {/* Backdrop */}
+      <div
+        onClick={onClose}
+        style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 500 }}
+      />
+      {/* Modal */}
+      <div style={{
+        position: 'fixed', top: '50%', left: '50%',
+        transform: 'translate(-50%, -50%)',
+        background: theme.bgCard,
+        border: `1px solid ${theme.border}`,
+        borderRadius: 14,
+        padding: '24px 28px',
+        maxWidth: 560, width: '90%',
+        maxHeight: '80vh', overflowY: 'auto',
+        zIndex: 501,
+        boxShadow: `0 20px 60px ${theme.shadow}`,
+      }}>
+        {/* Header */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 16 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span style={{ fontSize: 20 }}>📖</span>
+            <span style={{ color: theme.textMuted, fontSize: 12, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.8 }}>
+              Legal Reference
+            </span>
+          </div>
+          <button
+            onClick={onClose}
+            style={{ background: 'none', border: 'none', cursor: 'pointer', color: theme.textMuted, fontSize: 20, lineHeight: 1, padding: 0 }}
+            aria-label="Close"
+          >✕</button>
+        </div>
+
+        {loading && (
+          <div style={{ color: theme.textMuted, fontSize: 14, padding: '20px 0', textAlign: 'center' }}>
+            Loading article...
+          </div>
+        )}
+
+        {!loading && article && (
+          <>
+            {/* Article number */}
+            {article.article_number && (
+              <div style={{ color: theme.accent, fontSize: 13, fontWeight: 700, marginBottom: 4 }}>
+                Article {article.article_number}
+              </div>
+            )}
+
+            {/* Title */}
+            {article.title && (
+              <h3 style={{ color: theme.text, fontSize: 17, fontWeight: 700, margin: '0 0 12px 0', lineHeight: 1.4 }}>
+                {article.title}
+              </h3>
+            )}
+
+            {/* Law name */}
+            {article.law_name && (
+              <div style={{ color: theme.textMuted, fontSize: 12, marginBottom: 16, display: 'flex', alignItems: 'center', gap: 6 }}>
+                <span>⚖️</span>
+                <span>{article.law_name}{article.publication_year ? ` (${article.publication_year})` : ''}</span>
+              </div>
+            )}
+
+            {/* Divider */}
+            <div style={{ height: 1, background: theme.border, marginBottom: 16 }} />
+
+            {/* Description */}
+            <div style={{ color: theme.text, fontSize: 14, lineHeight: 1.8, whiteSpace: 'pre-wrap' }}>
+              {article.description || article.simplified_answer || article.legal_answer || 'No content available.'}
+            </div>
+
+            {/* Legal answer (if different) */}
+            {article.legal_answer && article.legal_answer !== article.description && (
+              <>
+                <div style={{ height: 1, background: theme.border, margin: '16px 0' }} />
+                <div style={{ color: theme.textMuted, fontSize: 12, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 8 }}>
+                  Legal Provision
+                </div>
+                <div style={{ color: theme.text, fontSize: 13, lineHeight: 1.7, fontStyle: 'italic', borderLeft: `3px solid ${theme.accent}`, paddingLeft: 12 }}>
+                  {article.legal_answer}
+                </div>
+              </>
+            )}
+
+            {/* Disclaimer */}
+            <div style={{ marginTop: 20, padding: '10px 14px', background: theme.bg, borderRadius: 8, border: `1px solid ${theme.border}`, color: theme.textMuted, fontSize: 12, lineHeight: 1.5 }}>
+              ℹ️ This information is for general guidance only and does not constitute certified legal advice.
+            </div>
+          </>
+        )}
+      </div>
+    </>
+  );
+}

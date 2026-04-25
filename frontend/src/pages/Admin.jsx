@@ -15,6 +15,10 @@ const getDomainMetrics = (days = 30) => adminAPI.get(`/admin/metrics/domains?day
 const listEscalations = (page = 1) => adminAPI.get(`/admin/escalations?page=${page}`);
 const runEvaluation = () => adminAPI.get('/admin/evaluate/baseline');
 const setRetrievalMode = (mode) => adminAPI.put('/admin/config/retrieval-mode', { mode });
+const exportReport = (format, period) => adminAPI.get(`/admin/reports/export?format=${format}&period=${period}`, { responseType: format === 'pdf' ? 'blob' : 'text' });
+const getOutdatedDocs = () => adminAPI.get('/admin/knowledge-base/outdated?days=90');
+const getModelStatus = () => adminAPI.get('/admin/model/status');
+const getKBEntries = (domain) => adminAPI.get(`/admin/knowledge-base/entries${domain ? '?domain=' + domain : ''}`);
 
 export default function Admin() {
   const [tab, setTab]               = useState('metrics');
@@ -26,6 +30,9 @@ export default function Admin() {
   const [escalations, setEscalations] = useState([]);
   const [evalReport, setEvalReport] = useState(null);
   const [evalLoading, setEvalLoading] = useState(false);
+  const [outdatedDocs, setOutdatedDocs] = useState(null);
+  const [modelStatus, setModelStatus] = useState(null);
+  const [kbEntries, setKbEntries]   = useState(null);
   const [loading, setLoading]       = useState(false);
   const isMobile = useIsMobile();
   const navigate = useNavigate();
@@ -44,6 +51,9 @@ export default function Admin() {
       if (t === 'audit')         { const r = await getAuditLogs();      setAuditLogs(r.data.logs); }
       if (t === 'domains')       { const r = await getDomainMetrics(30); setDomainMetrics(r.data); }
       if (t === 'escalations')   { const r = await listEscalations();   setEscalations(r.data.escalations); }
+      if (t === 'outdated')      { const r = await getOutdatedDocs();   setOutdatedDocs(r.data); }
+      if (t === 'model')         { const r = await getModelStatus();    setModelStatus(r.data); }
+      if (t === 'knowledge')     { const r = await getKBEntries();      setKbEntries(r.data); }
     } catch { /* silent */ }
     setLoading(false);
   };
@@ -61,7 +71,7 @@ export default function Admin() {
 
       {/* Tabs */}
       <div style={s.tabs} role="tablist">
-        {['metrics', 'domains', 'users', 'conversations', 'escalations', 'audit', 'evaluate'].map(t => (
+        {['metrics', 'domains', 'users', 'conversations', 'escalations', 'audit', 'evaluate', 'model', 'knowledge', 'outdated'].map(t => (
           <button key={t} role="tab" aria-selected={tab === t}
             style={{ ...s.tab, ...(tab === t ? s.activeTab : {}) }}
             onClick={() => loadTab(t)}>
@@ -286,6 +296,119 @@ export default function Admin() {
             </div>
           )}
           {evalReport?.error && <div style={{ color: '#ef9a9a', marginTop: 12 }}>Error: {evalReport.error}</div>}
+        </div>
+      )}
+
+      {/* Model Status — FR4 */}
+      {!loading && tab === 'model' && modelStatus && (
+        <div>
+          <div style={s.grid}>
+            {[
+              { label: 'Model', value: modelStatus.model_name?.split('(')[0] || 'N/A' },
+              { label: 'Fine-Tuned', value: modelStatus.fine_tuning?.applied ? 'Yes' : 'No' },
+              { label: 'Articles', value: modelStatus.total_articles },
+              { label: 'Active Mode', value: modelStatus.active_mode },
+              { label: 'Top-1 Accuracy', value: modelStatus.performance?.top1_accuracy || 'N/A' },
+              { label: 'Top-3 Accuracy', value: modelStatus.performance?.top3_accuracy || 'N/A' },
+              { label: 'Precision', value: modelStatus.performance?.precision || 'N/A' },
+              { label: 'Recall', value: modelStatus.performance?.recall || 'N/A' },
+            ].map(m => (
+              <div key={m.label} style={s.metricCard}>
+                <div style={{ ...s.metricValue, fontSize: 18 }}>{m.value}</div>
+                <div style={s.metricLabel}>{m.label}</div>
+              </div>
+            ))}
+          </div>
+          <div style={{ marginTop: 16, color: '#7986cb', fontSize: 12 }}>
+            Training date: {modelStatus.fine_tuning?.training_date || 'N/A'} &nbsp;|&nbsp;
+            Dataset: {modelStatus.training_dataset?.total_articles || 'N/A'} articles &nbsp;|&nbsp;
+            Split: {modelStatus.training_dataset?.split_ratio || 'N/A'}
+          </div>
+        </div>
+      )}
+
+      {/* Outdated Documents — FR3.6 */}
+      {!loading && tab === 'outdated' && outdatedDocs && (
+        <div>
+          <div style={s.grid}>
+            {[
+              { label: 'Total Checked', value: outdatedDocs.total_checked },
+              { label: 'Outdated', value: outdatedDocs.outdated_count },
+              { label: 'Current', value: outdatedDocs.current_count },
+              { label: 'Missing Date', value: outdatedDocs.summary?.missing_date || 0 },
+            ].map(m => (
+              <div key={m.label} style={{ ...s.metricCard, borderColor: m.label === 'Outdated' && m.value > 0 ? '#ef9a9a' : '#3a3a5e' }}>
+                <div style={{ ...s.metricValue, color: m.label === 'Outdated' && m.value > 0 ? '#ef9a9a' : '#9fa8da' }}>{m.value}</div>
+                <div style={s.metricLabel}>{m.label}</div>
+              </div>
+            ))}
+          </div>
+          <div style={{ marginTop: 12, color: '#7986cb', fontSize: 12 }}>
+            Threshold: {outdatedDocs.threshold_days} days | Cutoff: {outdatedDocs.cutoff_date}
+          </div>
+          {outdatedDocs.outdated_entries?.length > 0 && (
+            <div style={{ ...s.tableWrap, marginTop: 12 }}>
+              <table style={s.table}>
+                <thead><tr>{['ID','Domain','Source Law','Article','Publication Date','Flag'].map(h => <th key={h} style={s.th}>{h}</th>)}</tr></thead>
+                <tbody>
+                  {outdatedDocs.outdated_entries.slice(0, 20).map((e, i) => (
+                    <tr key={i}>
+                      <td style={s.td}>{e.id}</td>
+                      <td style={s.td}>{e.domain}</td>
+                      <td style={s.td}>{e.source_law}</td>
+                      <td style={s.td}>{e.article_reference}</td>
+                      <td style={s.td}>{e.publication_date || '—'}</td>
+                      <td style={s.td}><span style={{ color: '#ef9a9a' }}>{e.flag}</span></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Knowledge Base — FR3.2 */}
+      {!loading && tab === 'knowledge' && kbEntries && (
+        <div>
+          <div style={{ marginBottom: 12, color: '#9fa8da', fontSize: 13 }}>
+            Total entries: <strong>{kbEntries.total}</strong> &nbsp;|&nbsp;
+            Domains: {kbEntries.domains?.join(', ')}
+            &nbsp;|&nbsp;
+            <button style={s.evalBtn} onClick={async () => {
+              const r = await exportReport('csv', 'monthly');
+              const url = URL.createObjectURL(new Blob([r.data], { type: 'text/csv' }));
+              const a = document.createElement('a'); a.href = url;
+              a.download = 'lcs_report_monthly.csv'; a.click();
+            }}>⬇ Export CSV</button>
+            &nbsp;
+            <button style={{ ...s.evalBtn, background: '#c62828' }} onClick={async () => {
+              try {
+                const r = await exportReport('pdf', 'monthly');
+                const url = URL.createObjectURL(new Blob([r.data], { type: 'application/pdf' }));
+                const a = document.createElement('a'); a.href = url;
+                a.download = 'lcs_report_monthly.pdf'; a.click();
+              } catch { alert('PDF export requires reportlab on server. Use CSV instead.'); }
+            }}>⬇ Export PDF</button>
+          </div>
+          <div style={s.tableWrap}>
+            <table style={s.table}>
+              <thead><tr>{['ID','Domain','Source Law','Article','Intent','Publication Date'].map(h => <th key={h} style={s.th}>{h}</th>)}</tr></thead>
+              <tbody>
+                {kbEntries.entries?.slice(0, 30).map((e, i) => (
+                  <tr key={i}>
+                    <td style={s.td}>{e.id}</td>
+                    <td style={s.td}>{e.domain}</td>
+                    <td style={s.td}>{e.source_law}</td>
+                    <td style={s.td}>{e.article_reference}</td>
+                    <td style={s.td}>{e.intent}</td>
+                    <td style={s.td}>{e.publication_date || '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {kbEntries.total > 30 && <div style={{ color: '#7986cb', fontSize: 12, padding: 8 }}>Showing 30 of {kbEntries.total} entries</div>}
+          </div>
         </div>
       )}
     </div>

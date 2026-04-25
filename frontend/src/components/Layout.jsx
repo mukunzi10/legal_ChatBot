@@ -28,7 +28,7 @@ export default function Layout({ children }) {
   if (isAuthPage) return <>{children}</>;
 
   const BG_SIDEBAR = theme.sidebar;
-  const BG_PANEL   = resolvedTheme === 'light' ? '#e8e8e0' : '#16213e';
+  const BG_PANEL   = resolvedTheme === 'light' ? '#ebebeb' : '#16213e';
   const BG_PANEL_BORDER = resolvedTheme === 'light' ? '#d0d0c8' : '#0f3460';
 
   const handleNav = (action) => {
@@ -152,12 +152,12 @@ export default function Layout({ children }) {
 function PanelContent({ panel, searchQuery, setSearchQuery, navigate, setActivePanel }) {
   const { theme, resolvedTheme } = useTheme();
   const go = (path) => { navigate(path); setActivePanel(null); };
-  const panelBg   = resolvedTheme === 'light' ? '#e8e8e0' : '#16213e';
-  const panelText = resolvedTheme === 'light' ? '#1a1a1a' : '#e8eaf6';
-  const panelMuted= resolvedTheme === 'light' ? '#555'    : '#c5cae9';
-  const panelBorder=resolvedTheme === 'light' ? '#d0d0c8' : '#0f3460';
-  const inputBg   = resolvedTheme === 'light' ? '#fff'    : '#0f3460';
-  const btnBg     = resolvedTheme === 'light' ? '#ddd'    : '#0f3460';
+  const panelBg   = resolvedTheme === 'light' ? '#ebebeb'  : '#16213e';
+  const panelText = resolvedTheme === 'light' ? '#1a1a1a'  : '#e8eaf6';
+  const panelMuted= resolvedTheme === 'light' ? '#555555'  : '#c5cae9';
+  const panelBorder=resolvedTheme === 'light' ? '#d0d0c8'  : '#0f3460';
+  const inputBg   = resolvedTheme === 'light' ? '#ffffff'  : '#0f3460';
+  const btnBg     = resolvedTheme === 'light' ? '#d8d8d0'  : '#0f3460';
 
   if (panel === 'search') return (
     <div style={p.inner}>

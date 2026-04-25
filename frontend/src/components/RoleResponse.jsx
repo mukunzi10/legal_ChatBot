@@ -2,49 +2,49 @@
  * Renders a role-tailored response with basic markdown support:
  * **bold**, bullet points (•), and section headers.
  */
+import { useTheme } from '../context/ThemeContext';
+
 export default function RoleResponse({ text, role }) {
+  const { theme } = useTheme();
   if (!text) return null;
 
   const lines = text.split('\n');
 
   return (
-    <div style={styles.wrap}>
+    <div style={{ fontSize: 14, lineHeight: 1.7, color: theme.botText }}>
       {lines.map((line, i) => {
         if (!line.trim()) return <div key={i} style={{ height: 6 }} />;
 
         // Section header: **Header**
         const headerMatch = line.match(/^\*\*(.+)\*\*$/);
         if (headerMatch) {
-          return <div key={i} style={styles.header}>{headerMatch[1]}</div>;
+          return (
+            <div key={i} style={{ fontWeight: 700, color: theme.accent, fontSize: 13, textTransform: 'uppercase', letterSpacing: 0.8, marginTop: 10, marginBottom: 2 }}>
+              {headerMatch[1]}
+            </div>
+          );
         }
-
-        // Inline bold within a line
-        const rendered = renderInline(line);
 
         // Bullet point
         if (line.startsWith('•')) {
-          return <div key={i} style={styles.bullet}>{renderInline(line.slice(1).trim())}</div>;
+          return (
+            <div key={i} style={{ paddingLeft: 14, marginBottom: 2 }}>
+              {renderInline(line.slice(1).trim(), theme)}
+            </div>
+          );
         }
 
-        return <div key={i} style={styles.line}>{rendered}</div>;
+        return <div key={i} style={{ marginBottom: 2 }}>{renderInline(line, theme)}</div>;
       })}
     </div>
   );
 }
 
-function renderInline(text) {
-  // Split on **bold** markers
+function renderInline(text, theme) {
   const parts = text.split(/\*\*(.+?)\*\*/g);
   return parts.map((part, i) =>
     i % 2 === 1
-      ? <strong key={i} style={{ color: '#e8eaf6', fontWeight: 600 }}>{part}</strong>
+      ? <strong key={i} style={{ color: theme.text, fontWeight: 600 }}>{part}</strong>
       : part
   );
 }
-
-const styles = {
-  wrap:   { fontSize: 14, lineHeight: 1.7, color: '#ececec' },
-  header: { fontWeight: 700, color: '#9fa8da', fontSize: 13, textTransform: 'uppercase', letterSpacing: 0.8, marginTop: 10, marginBottom: 2 },
-  line:   { marginBottom: 2 },
-  bullet: { paddingLeft: 14, marginBottom: 2, position: 'relative' }
-};

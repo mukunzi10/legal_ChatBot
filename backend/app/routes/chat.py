@@ -268,3 +268,44 @@ def list_saved():
             s_dict['preview'] = (s.queries[0].query_text or '')[:100]
         result.append(s_dict)
     return jsonify(result), 200
+
+
+@chat_bp.route('/article/<article_id>', methods=['GET'])
+def get_article(article_id):
+    """Return full article content by article_number or id for citation popup."""
+    from app.services.nlp_service import nlp_service
+
+    articles = nlp_service.retrieval_engine.articles
+    article_id_decoded = article_id.strip()
+
+    # Search by article_number, id, or article_reference
+    match = None
+    for a in articles:
+        if (str(a.get('article_number', '')) == article_id_decoded or
+            str(a.get('id', '')) == article_id_decoded or
+            article_id_decoded in str(a.get('article_reference', ''))):
+            match = a
+            break
+
+    if not match:
+        # Fuzzy: partial match on title
+        q = article_id_decoded.lower()
+        for a in articles:
+            if q in a.get('title', '').lower() or q in a.get('description', '').lower():
+                match = a
+                break
+
+    if not match:
+        return jsonify({'error': 'Article not found', 'article_id': article_id_decoded}), 404
+
+    return jsonify({
+        'article_number':   match.get('article_number', ''),
+        'title':            match.get('title', ''),
+        'description':      match.get('description', ''),
+        'law_name':         match.get('law_name', match.get('source_law', '')),
+        'publication_year': match.get('publication_date', '')[:4] if match.get('publication_date') else '',
+        'legal_answer':     match.get('legal_answer', ''),
+        'simplified_answer':match.get('simplified_answer', ''),
+        'domain':           match.get('domain', ''),
+        'source':           match.get('source', ''),
+    }), 200

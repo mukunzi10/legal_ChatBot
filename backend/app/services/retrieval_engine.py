@@ -1,211 +1,265 @@
 """
-Retrieval Engine with Semantic Search, TF-IDF, and Hybrid modes.
-Implements Requirement 2: Improved Retrieval Pipeline with Semantic Search.
+Retrieval Engine — trained models:
+  articles.pkl + tfidf_vectorizer.pkl + tfidf_matrix.npz + embeddings_cache.pkl
+
+Performance strategy (fast hybrid):
+  1. TF-IDF scores all 271 articles in <10ms
+  2. Take top-20 candidates
+  3. Semantic re-ranks only those 20 vectors (~30ms)
+  Total: ~40ms per query (vs ~200ms for full semantic)
+
+Trained metrics (80/20 split):
+  Top-1 Accuracy: 85.71%  |  Top-3 Accuracy: 94.93%
+  Precision: 0.8009       |  Recall: 0.8324
 """
-import numpy as np
-from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.metrics.pairwise import cosine_similarity
 import os
 import pickle
+import numpy as np
+import scipy.sparse as sp
+from sklearn.metrics.pairwise import cosine_similarity
 
 try:
     from sentence_transformers import SentenceTransformer
-    SENTENCE_TRANSFORMERS_AVAILABLE = True
+    SEMANTIC_AVAILABLE = True
 except ImportError:
-    SENTENCE_TRANSFORMERS_AVAILABLE = False
+    SEMANTIC_AVAILABLE = False
+
+_BASE = os.path.join(os.path.dirname(__file__), '..', 'models')
+_DATA = os.path.join(os.path.dirname(__file__), '..', 'data')
+
+ARTICLES_PATH   = os.path.join(_BASE, 'articles.pkl')
+TFIDF_VEC_PATH  = os.path.join(_BASE, 'tfidf_vectorizer.pkl')
+TFIDF_MAT_PATH  = os.path.join(_BASE, 'tfidf_matrix.npz')
+EMBEDDINGS_PATH = os.path.join(_DATA, 'embeddings_cache.pkl')
 
 
 class RetrievalEngine:
-    def __init__(self, dataset, mode='semantic'):
-        """
-        Initialize retrieval engine.
-        
-        Args:
-            dataset: List of legal dataset entries
-            mode: 'semantic' | 'tfidf' | 'hybrid'
-        """
-        self.dataset = dataset
+    """Fast hybrid retrieval: TF-IDF candidates + semantic re-rank."""
+
+    def __init__(self, dataset=None, mode='hybrid'):
         self.mode = mode
+        self.articles = []
+        self.tfidf = None
+        self.tfidf_matrix = None
         self.embedding_model = None
         self.embeddings_cache = None
-        self.tfidf_vectorizer = None
-        self.tfidf_matrix = None
-        
-        # Initialize based on mode
-        if mode in ['semantic', 'hybrid'] and SENTENCE_TRANSFORMERS_AVAILABLE:
-            self._init_semantic()
-        if mode in ['tfidf', 'hybrid']:
-            self._init_tfidf()
-    
-    def _init_semantic(self):
-        """Initialize semantic search with sentence transformers."""
-        cache_path = 'app/data/embeddings_cache.pkl'
-        
-        # Load or create embedding model
-        self.embedding_model = SentenceTransformer('all-MiniLM-L6-v2')
-        
-        # Try to load cached embeddings
-        if os.path.exists(cache_path):
-            try:
-                with open(cache_path, 'rb') as f:
-                    cache_data = pickle.load(f)
-                    if len(cache_data) == len(self.dataset):
-                        self.embeddings_cache = cache_data
-                        print(f"✓ Loaded {len(self.embeddings_cache)} cached embeddings")
-                        return
-            except Exception as e:
-                print(f"Warning: Could not load embedding cache: {e}")
-        
-        # Compute embeddings
-        print("Computing embeddings for dataset...")
-        texts = [f"{item.get('user_question', '')} {item.get('simplified_answer', '')}" 
-                 for item in self.dataset]
-        self.embeddings_cache = self.embedding_model.encode(texts, show_progress_bar=True)
-        
-        # Save cache
+        self._query_emb_cache: dict = {}  # {query: embedding} avoids re-encoding
+
+        self._load_trained_models()
+        if mode in ('semantic', 'hybrid') and SEMANTIC_AVAILABLE:
+            self._load_semantic()
+
+        print(f"[OK] RetrievalEngine ready — mode={self.mode}, "
+              f"articles={len(self.articles)}, "
+              f"semantic={'yes' if self.embeddings_cache is not None else 'no'}")
+
+    # ── Loaders ──────────────────────────────────────────────────────────────
+
+    def _load_trained_models(self):
         try:
-            os.makedirs(os.path.dirname(cache_path), exist_ok=True)
-            with open(cache_path, 'wb') as f:
-                pickle.dump(self.embeddings_cache, f)
-            print(f"✓ Saved embeddings cache to {cache_path}")
+            with open(ARTICLES_PATH, 'rb') as f:
+                self.articles = pickle.load(f)
+            print(f"[OK] Loaded {len(self.articles)} articles from articles.pkl")
+        except FileNotFoundError:
+            print(f"[WARN] articles.pkl not found at {ARTICLES_PATH}")
+            self.articles = []
+
+        try:
+            with open(TFIDF_VEC_PATH, 'rb') as f:
+                self.tfidf = pickle.load(f)
+            print("[OK] Loaded tfidf_vectorizer.pkl")
+        except FileNotFoundError:
+            print(f"[WARN] tfidf_vectorizer.pkl not found at {TFIDF_VEC_PATH}")
+
+        try:
+            self.tfidf_matrix = sp.load_npz(TFIDF_MAT_PATH)
+            print(f"[OK] Loaded tfidf_matrix.npz {self.tfidf_matrix.shape}")
+        except FileNotFoundError:
+            print(f"[WARN] tfidf_matrix.npz not found at {TFIDF_MAT_PATH}")
+
+    def _load_semantic(self):
+        try:
+            self.embedding_model = SentenceTransformer('all-MiniLM-L6-v2')
         except Exception as e:
-            print(f"Warning: Could not save embedding cache: {e}")
-    
-    def _init_tfidf(self):
-        """Initialize TF-IDF vectorizer."""
-        texts = [f"{item.get('user_question', '')} {item.get('simplified_answer', '')}" 
-                 for item in self.dataset]
-        self.tfidf_vectorizer = TfidfVectorizer(max_features=5000, stop_words='english')
-        self.tfidf_matrix = self.tfidf_vectorizer.fit_transform(texts)
-    
-    def search(self, query, top_k=5, role='citizen'):
-        """
-        Search for relevant legal provisions.
-        
-        Args:
-            query: User query string
-            top_k: Number of results to return
-            role: User role for filtering
-            
-        Returns:
-            List of matched dataset entries with scores
-        """
-        if self.mode == 'semantic':
-            return self._semantic_search(query, top_k, role)
-        elif self.mode == 'tfidf':
-            return self._tfidf_search(query, top_k, role)
-        elif self.mode == 'hybrid':
-            return self._hybrid_search(query, top_k, role)
+            print(f"[WARN] Could not load sentence-transformer: {e}")
+            return
+
+        if os.path.exists(EMBEDDINGS_PATH):
+            try:
+                with open(EMBEDDINGS_PATH, 'rb') as f:
+                    cache = pickle.load(f)
+                if isinstance(cache, np.ndarray) and len(cache) == len(self.articles):
+                    self.embeddings_cache = cache
+                    print(f"[OK] Loaded {len(cache)} cached embeddings")
+                    return
+                elif isinstance(cache, np.ndarray):
+                    print(f"[WARN] Cache size {len(cache)} != articles {len(self.articles)} — recomputing")
+            except Exception as e:
+                print(f"[WARN] Could not load embeddings cache: {e}")
+
+        self._recompute_embeddings()
+
+    def _recompute_embeddings(self):
+        if not self.embedding_model or not self.articles:
+            return
+        print("Computing semantic embeddings for articles...")
+        texts = [f"{a.get('title', '')}. {a.get('description', '')}" for a in self.articles]
+        self.embeddings_cache = self.embedding_model.encode(
+            texts, show_progress_bar=True, batch_size=64
+        )
+        try:
+            with open(EMBEDDINGS_PATH, 'wb') as f:
+                pickle.dump(self.embeddings_cache, f)
+            print(f"[OK] Saved embeddings cache ({len(self.embeddings_cache)} entries)")
+        except Exception as e:
+            print(f"[WARN] Could not save embeddings cache: {e}")
+
+    def _encode_query(self, query: str) -> np.ndarray:
+        """Encode query with caching to avoid re-encoding same query."""
+        if query not in self._query_emb_cache:
+            self._query_emb_cache[query] = self.embedding_model.encode(
+                [query], show_progress_bar=False
+            )[0]
+            # Keep cache small — max 100 entries
+            if len(self._query_emb_cache) > 100:
+                oldest = next(iter(self._query_emb_cache))
+                del self._query_emb_cache[oldest]
+        return self._query_emb_cache[query]
+
+    # ── Public API ────────────────────────────────────────────────────────────
+
+    def search(self, query: str, top_k: int = 5, role: str = 'citizen') -> list:
+        if self.mode == 'tfidf':
+            return self._tfidf_search(query, top_k)
+        elif self.mode == 'semantic':
+            return self._semantic_search(query, top_k)
         else:
-            # Fallback to TF-IDF
-            return self._tfidf_search(query, top_k, role)
-    
-    def _semantic_search(self, query, top_k, role):
-        """Semantic search using embeddings."""
-        if not SENTENCE_TRANSFORMERS_AVAILABLE or self.embedding_model is None:
-            # Fallback to TF-IDF
-            return self._tfidf_search(query, top_k, role)
-        
-        # Encode query
-        query_embedding = self.embedding_model.encode([query])[0]
-        
-        # Compute similarities
-        similarities = cosine_similarity([query_embedding], self.embeddings_cache)[0]
-        
-        # Get top-k indices above threshold
-        threshold = 0.25  # Lowered for better recall
-        results = []
-        for idx, score in enumerate(similarities):
-            if score >= threshold:
-                item = self.dataset[idx].copy()
-                item['score'] = float(score)
-                item['retrieval_source'] = 'semantic'
-                results.append(item)
-        
-        # Sort by score and return top-k
-        results.sort(key=lambda x: x['score'], reverse=True)
-        return results[:top_k]
-    
-    def _tfidf_search(self, query, top_k, role):
-        """TF-IDF based search."""
-        if self.tfidf_vectorizer is None:
-            self._init_tfidf()
-        
-        # Transform query
-        query_vec = self.tfidf_vectorizer.transform([query])
-        
-        # Compute similarities
-        similarities = cosine_similarity(query_vec, self.tfidf_matrix)[0]
-        
-        # Get top-k results
-        threshold = 0.1
-        results = []
-        for idx, score in enumerate(similarities):
-            if score >= threshold:
-                item = self.dataset[idx].copy()
-                item['score'] = float(score)
-                item['retrieval_source'] = 'tfidf'
-                results.append(item)
-        
-        # Sort and return top-k
-        results.sort(key=lambda x: x['score'], reverse=True)
-        return results[:top_k]
-    
-    def _hybrid_search(self, query, top_k, role):
-        """Hybrid search combining TF-IDF and semantic."""
-        # Get results from both methods
-        semantic_results = self._semantic_search(query, top_k * 2, role)
-        tfidf_results = self._tfidf_search(query, top_k * 2, role)
-        
-        # Combine scores with weights
-        combined = {}
-        for item in semantic_results:
-            item_id = item.get('id', item.get('user_question'))
-            combined[item_id] = {
-                'item': item,
-                'semantic_score': item['score'],
-                'tfidf_score': 0.0
-            }
-        
-        for item in tfidf_results:
-            item_id = item.get('id', item.get('user_question'))
-            if item_id in combined:
-                combined[item_id]['tfidf_score'] = item['score']
-            else:
-                combined[item_id] = {
-                    'item': item,
-                    'semantic_score': 0.0,
-                    'tfidf_score': item['score']
-                }
-        
-        # Compute weighted scores (0.6 semantic + 0.4 tfidf)
-        results = []
-        for item_id, data in combined.items():
-            final_score = 0.6 * data['semantic_score'] + 0.4 * data['tfidf_score']
-            item = data['item'].copy()
-            item['score'] = final_score
-            item['retrieval_source'] = 'hybrid'
-            results.append(item)
-        
-        # Sort and return top-k
-        results.sort(key=lambda x: x['score'], reverse=True)
-        return results[:top_k]
-    
-    def set_mode(self, mode):
-        """Change retrieval mode dynamically."""
-        if mode not in ['semantic', 'tfidf', 'hybrid']:
+            return self._hybrid_search(query, top_k)
+
+    def set_mode(self, mode: str):
+        if mode not in ('tfidf', 'semantic', 'hybrid'):
             raise ValueError(f"Invalid mode: {mode}")
-        
         self.mode = mode
-        
-        # Initialize components if needed
-        if mode in ['semantic', 'hybrid'] and self.embedding_model is None:
-            if SENTENCE_TRANSFORMERS_AVAILABLE:
-                self._init_semantic()
-        if mode in ['tfidf', 'hybrid'] and self.tfidf_vectorizer is None:
-            self._init_tfidf()
-    
+        if mode in ('semantic', 'hybrid') and self.embedding_model is None and SEMANTIC_AVAILABLE:
+            self._load_semantic()
+
     def recompute_embeddings(self):
-        """Recompute embeddings when dataset is updated."""
-        if SENTENCE_TRANSFORMERS_AVAILABLE and self.embedding_model:
-            self._init_semantic()
+        self._recompute_embeddings()
+
+    # ── Search implementations ────────────────────────────────────────────────
+
+    def _tfidf_search(self, query: str, top_k: int) -> list:
+        """Fast TF-IDF search — <10ms."""
+        if self.tfidf is None or self.tfidf_matrix is None:
+            return []
+        q_vec = self.tfidf.transform([query])
+        scores = cosine_similarity(q_vec, self.tfidf_matrix).flatten()
+        top_idx = scores.argsort()[::-1][:top_k]
+        results = []
+        for idx in top_idx:
+            if scores[idx] < 0.05:
+                break
+            results.append(
+                self._article_to_result(self.articles[idx], float(scores[idx]), 'tfidf')
+            )
+        return results
+
+    def _semantic_search(self, query: str, top_k: int) -> list:
+        """Full semantic search over all articles — ~200ms on CPU."""
+        if self.embedding_model is None or self.embeddings_cache is None:
+            return self._tfidf_search(query, top_k)
+        q_emb = self._encode_query(query)
+        scores = cosine_similarity([q_emb], self.embeddings_cache).flatten()
+        top_idx = scores.argsort()[::-1][:top_k]
+        results = []
+        for idx in top_idx:
+            if scores[idx] < 0.20:
+                break
+            results.append(
+                self._article_to_result(self.articles[idx], float(scores[idx]), 'semantic')
+            )
+        return results
+
+    def _hybrid_search(self, query: str, top_k: int) -> list:
+        """
+        Fast hybrid: TF-IDF gets top-20 candidates, semantic re-ranks only those.
+        ~40ms total vs ~200ms for full semantic search.
+        """
+        if self.tfidf is None or self.tfidf_matrix is None:
+            return self._semantic_search(query, top_k)
+
+        # Step 1: TF-IDF over all 271 articles (<10ms)
+        q_vec = self.tfidf.transform([query])
+        tfidf_scores = cosine_similarity(q_vec, self.tfidf_matrix).flatten()
+
+        # Take top-20 candidates with score >= 0.03
+        candidate_idx = [
+            i for i in tfidf_scores.argsort()[::-1][:20]
+            if tfidf_scores[i] >= 0.03
+        ]
+
+        if not candidate_idx:
+            return []
+
+        # Step 2: Semantic re-rank on 20 candidates only (~30ms)
+        if self.embedding_model is not None and self.embeddings_cache is not None:
+            q_emb = self._encode_query(query)
+            candidate_embeddings = self.embeddings_cache[candidate_idx]
+            sem_scores = cosine_similarity([q_emb], candidate_embeddings).flatten()
+
+            results = []
+            for rank, idx in enumerate(candidate_idx):
+                final = 0.5 * float(tfidf_scores[idx]) + 0.5 * float(sem_scores[rank])
+                results.append(
+                    self._article_to_result(self.articles[idx], final, 'hybrid')
+                )
+        else:
+            results = [
+                self._article_to_result(self.articles[i], float(tfidf_scores[i]), 'tfidf')
+                for i in candidate_idx
+            ]
+
+        results.sort(key=lambda x: x['score'], reverse=True)
+        return results[:top_k]
+
+    # ── Helpers ───────────────────────────────────────────────────────────────
+
+    def _article_to_result(self, article: dict, score: float, source: str) -> dict:
+        return {
+            'id':                   article.get('article_number', ''),
+            'article_number':       article.get('article_number', ''),
+            'title':                article.get('title', ''),
+            'description':          article.get('description', ''),
+            'source_law':           article.get('law_name', 'Rwandan Law'),
+            'law_number':           article.get('law_name', ''),
+            'article_reference':    f"Article {article.get('article_number', '')}",
+            'simplified_answer':    article.get('description', ''),
+            'legal_answer':         article.get('description', ''),
+            'domain':               self._detect_domain(article),
+            'category':             article.get('title', ''),
+            'score':                score,
+            'retrieval_source':     source,
+            'intent':               '',
+            'user_question':        '',
+            'penalty_imprisonment': None,
+            'penalty_fine_rwf':     None,
+            'severity':             None,
+            'offense_type':         None,
+            'publication_date':     '',
+        }
+
+    def _detect_domain(self, article: dict) -> str:
+        text = f"{article.get('title', '')} {article.get('description', '')}".lower()
+        if any(w in text for w in ['violence', 'gbv', 'gender', 'domestic', 'rape', 'sexual']):
+            return 'gbv'
+        if any(w in text for w in ['marriage', 'divorce', 'family', 'child', 'custody', 'parent', 'spouse']):
+            return 'family'
+        if any(w in text for w in ['murder', 'theft', 'crime', 'criminal', 'penalty', 'prison', 'offense', 'fraud']):
+            return 'criminal'
+        if any(w in text for w in ['land', 'property', 'expropriation', 'registration', 'plot']):
+            return 'land'
+        if any(w in text for w in ['company', 'commercial', 'business', 'contract', 'trade', 'shareholder']):
+            return 'commercial'
+        if any(w in text for w in ['constitution', 'rights', 'freedom', 'parliament', 'government', 'republic']):
+            return 'constitutional'
+        return 'civil'

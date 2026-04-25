@@ -31,52 +31,43 @@ class CitationEngine:
     
     @staticmethod
     def format_single(item):
-        """
-        Format a single citation.
-        
-        Args:
-            item: Dataset entry dict
-            
-        Returns:
-            Citation dict with formatted reference
-        """
         if not item:
             return None
-        
-        # Extract citation components
-        law_name = item.get('source_law', 'Unknown Law')
-        law_number = item.get('law_number', '')
-        article = item.get('article_reference', '')
-        pub_date = item.get('publication_date', '')
-        
-        # Extract year from publication date
+
+        law_name    = item.get('source_law', item.get('law_name', 'Rwandan Law'))
+        article_num = item.get('article_number', '')
+        article_ref = item.get('article_reference', f"Article {article_num}" if article_num else '')
+        title       = item.get('title', '')
+        pub_date    = item.get('publication_date', '')
+
         year = ''
         if pub_date:
             try:
                 year = pub_date.split('-')[0]
-            except:
+            except Exception:
                 year = pub_date
-        
-        # Format citation: "Law Name No. X/YYYY, Article N (YYYY)"
+
+        # Format: "Law Name, Article N — Title (year)"
         citation_text = law_name
-        if law_number:
-            citation_text += f" {law_number}"
-        if article:
-            citation_text += f", Article {article}"
+        if article_ref:
+            citation_text += f", {article_ref}"
+        if title:
+            citation_text += f" — {title}"
         if year:
             citation_text += f" ({year})"
-        
-        # Check if verified (has source_url or gazette_reference)
+
         verified = bool(item.get('source_url') or item.get('gazette_reference'))
-        
+
         return {
-            'id': item.get('id', ''),
-            'article': article,
-            'law': law_name,
-            'law_number': law_number,
+            'id':               item.get('id', article_num),
+            'article':          article_ref,
+            'article_number':   article_num,
+            'law':              law_name,
+            'law_number':       item.get('law_number', ''),
+            'title':            title,
             'publication_year': year,
-            'citation_text': citation_text,
-            'verified': verified
+            'citation_text':    citation_text,
+            'verified':         verified,
         }
     
     @staticmethod
